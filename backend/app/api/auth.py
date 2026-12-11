@@ -1,0 +1,97 @@
+"""Authentication, session lifecycle and account self-service."""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.orm import Session as DbSession
+
+from app.audit import append_audit
+from app.core.config import settings
+from app.core.exceptions import ApiError
+from app.core.security import (
+    ROLES, capabilities, clear_session_cookie, create_session, get_current_user,
+    hash_password, needs_rehash, public_user, set_session_cookie, verify_password,
+)
+from app.core.utils import now
+from app.database import get_db
+from app.models import User
+from app.schemas import DemoLoginIn, LoginIn, PasswordIn, ProfileIn
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+def _complete_login(db: DbSession, request: Request, response: Response, user: User, event_type: str, reason: str) -> dict:
+    user.last_login_at = now()
+    token = create_session(db, user, request)
+    append_audit(db, event_type=event_type, organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code=reason)
+    db.commit()
+    set_session_cookie(response, token)
+    return {"user": public_user(user)}
+
+
+@router.post("/login")
+def login(body: LoginIn, request: Request, response: Response, db: DbSession = Depends(get_db)):
+    email = body.email.lower().strip()
+    user = db.query(User).filter(User.email == email).first()
+    if not user or not verify_password(body.password, user.password_hash):
+        append_audit(db, event_type="auth.login_failed", organization_id="org-1", actor_type="anonymous", actor_id=email or "unknown", decision="DENY", reason_code="INVALID_CREDENTIALS")
+        db.commit()
+        raise ApiError(401, "Invalid email or password")
+    if not user.is_active:
+        raise ApiError(403, "Account is disabled")
+    return _complete_login(db, request, response, user, "auth.login", "LOGIN_OK")
+
+
+@router.post("/demo-login")
+def demo_login(body: DemoLoginIn, request: Request, response: Response, db: DbSession = Depends(get_db)):
+    if not settings.allow_demo_login:
+        raise ApiError(403, "Demo login is disabled in production.")
+    role = body.role if body.role in ROLES else "admin"
+    user = db.query(User).filter(User.role == role, User.is_active.is_(True)).first()
+    if not user:
+        raise ApiError(404, "No active seeded demo user for that role")
+    payload = _complete_login(db, request, response, user, "auth.demo_login", "DEMO_LOGIN")
+    payload["demo"] = True
+    return payload
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    session = getattr(request.state, "session", None)
+    if session:
+        session.revoked_at = now()
+    append_audit(db, event_type="auth.logout", organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="LOGOUT")
+    db.commit()
+    clear_session_cookie(response)
+    return {"ok": True}
+
+
+@router.get("/me")
+def me(user: User = Depends(get_current_user)):
+    return {"user": public_user(user), "capabilities": capabilities(user)}
+
+
+@router.patch("/profile")
+def update_profile(body: ProfileIn, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    display_name = body.display_name.strip()
+    if not display_name:
+        raise ApiError(400, "Display name is required.")
+    if len(display_name) > 80:
+        raise ApiError(400, "Display name must be 80 characters or fewer.")
+    user.display_name = display_name
+    append_audit(db, event_type="auth.profile_updated", organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="PROFILE_UPDATED")
+    db.commit()
+    return {"user": public_user(user)}
+
+
+@router.post("/password")
+def change_password(body: PasswordIn, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    if not verify_password(body.current_password, user.password_hash):
+        raise ApiError(400, "Current password is incorrect.")
+    if len(body.new_password) < 8:
+        raise ApiError(400, "New password must be at least 8 characters.")
+    if body.new_password == body.current_password:
+        raise ApiError(400, "New password must be different from the current password.")
+    user.password_hash = hash_password(body.new_password)
+    append_audit(db, event_type="auth.password_changed", organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="PASSWORD_CHANGED")
+    db.commit()
+    return {"ok": True, "note": "Password changed. Other sessions are not revoked automatically in this demo; sign out to end this one."}

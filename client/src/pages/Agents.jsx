@@ -1,0 +1,224 @@
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import {
+  Bot, Plus, Ban, CheckCircle2, Wrench, Activity, ShieldCheck, Search, ChevronRight,
+  Pencil, Lock, AlertTriangle, Boxes, Clock3, ArrowRight, SearchX, Settings2,
+} from 'lucide-react';
+import { api, fmtDate } from '../lib/api';
+import { useAuth } from '../context/AuthContext';
+import {
+  Page, Loading, ErrorBox, StatusPill, DecisionBadge, PageHeader, StatCard, Panel,
+  SearchInput, Modal, Field, Notice, RoleNotice, Empty, useLoad, fadeUp,
+} from '../components/ui';
+
+const TONES = [
+  'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
+  'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
+];
+const ENV_CHIP = 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
+
+export default function Agents() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests()]).then(([agents, tools, reqs]) => ({ agents, tools, reqs: reqs.items || [] })));
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('ALL');
+  const [editing, setEditing] = useState(null); // null | {mode:'create'} | agent
+  const [form, setForm] = useState({ name: '', description: '', tools: [] });
+  const [confirm, setConfirm] = useState(null); // agent awaiting disable confirmation
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [agentFilter, setAgentFilter] = useState('ALL');
+
+  const openCreate = () => { setEditing({ mode: 'create' }); setForm({ name: '', description: '', tools: [] }); setMsg(null); };
+  const openEdit = (a) => { setEditing({ mode: 'edit', agent: a }); setForm({ name: a.name, description: a.description, tools: [...(a.tools || [])] }); setMsg(null); };
+  const toggleTool = (name) => setForm((f) => ({ ...f, tools: f.tools.includes(name) ? f.tools.filter((x) => x !== name) : [...f.tools, name] }));
+
+  const save = async (e) => {
+    e.preventDefault(); setBusy(true); setMsg(null);
+    try {
+      if (editing.mode === 'create') await api.createAgent(form);
+      else await api.patchAgent(editing.agent.id, form);
+      setEditing(null); setMsg({ type: 'success', text: editing.mode === 'create' ? 'Agent registered. Its tool grants are now enforced by the gateway.' : 'Agent updated. Changes apply to the next request.' });
+      reload();
+    } catch (x) { setMsg({ type: 'error', text: x.message }); }
+    finally { setBusy(false); }
+  };
+
+  const setActive = async (a, active) => {
+    setBusy(true); setMsg(null);
+    try { await api.patchAgent(a.id, { status: active ? 'active' : 'disabled' }); setConfirm(null); setMsg({ type: 'success', text: `${a.name} is now ${active ? 'active' : 'disabled'}. The gateway re-checks this on every request.` }); reload(); }
+    catch (x) { setMsg({ type: 'error', text: x.message }); }
+    finally { setBusy(false); }
+  };
+
+  const filtered = useMemo(() => (data?.agents || []).filter((a) => (status === 'ALL' || (status === 'active' ? a.status === 'active' : a.status !== 'active')) && `${a.name} ${a.description} ${a.owner}`.toLowerCase().includes(q.toLowerCase())), [data, q, status]);
+  const stats = useMemo(() => {
+    const agents = data?.agents || []; const reqs = data?.reqs || [];
+    return {
+      agents: agents.length, active: agents.filter((a) => a.status === 'active').length,
+      disabled: agents.filter((a) => a.status !== 'active').length,
+      grants: agents.reduce((n, a) => n + (a.tools || []).length, 0),
+      calls: reqs.length, denied: reqs.filter((r) => r.decision === 'DENY').length,
+    };
+  }, [data]);
+  const agentActivity = useMemo(() => (data?.reqs || []).filter((r) => agentFilter === 'ALL' || r.agent_name === agentFilter).slice(0, 12), [data, agentFilter]);
+
+  if (loading && !data) return <Page><Loading text="Loading the agent registry…" /></Page>;
+  if (err) return <Page><ErrorBox e={err} /></Page>;
+
+  return (<Page>
+    <PageHeader icon={Bot} title="Agent Registry" toneName="blue"
+      subtitle="Every AI agent that can ask the gateway for a tool. Assign the minimum tools each one needs — and disable an agent instantly if something looks wrong."
+      chips={[
+        <span key="active" className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{stats.active} active</span>,
+        <span key="env" className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">demo environment</span>,
+      ]}
+      actions={isAdmin ? <button onClick={openCreate} className="btn-dark"><Plus size={16} />Register agent</button> : <Link to="/app/policies" className="btn-ghost"><ShieldCheck size={16} />View policies</Link>} />
+
+    <RoleNotice role={user?.role}>
+      {isAdmin ? 'Admin: register agents and change tool grants. Every change is written to the audit chain.' : 'Your role can inspect agents and their history, but only a Security Admin can register or disable them.'}
+    </RoleNotice>
+
+    {msg && !editing && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+
+    <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <StatCard icon={Bot} label="Registered agents" value={stats.agents} sub="Identities the gateway knows" meta="Registry" toneName="blue" spark={[1, 2, 2, 3, stats.agents]} skip />
+      <StatCard icon={CheckCircle2} label="Active now" value={stats.active} sub="Allowed to send requests" meta={`${stats.agents ? Math.round(stats.active / stats.agents * 100) : 0}%`} toneName="green" spark={[1, 1, 2, stats.active]} />
+      <StatCard icon={Wrench} label="Tool grants" value={stats.grants} sub="Explicitly assigned permissions" meta="Least privilege" toneName="violet" spark={[1, 2, 3, stats.grants]} />
+      <StatCard icon={Activity} label="Recorded calls" value={stats.calls} sub={`${stats.denied} blocked before execution`} meta="All agents" toneName="coral" spark={data.reqs.slice(0, 12).map((r) => r.decision === 'ALLOW' ? 2 : 1)} to="/app/gateway" />
+    </div>
+
+    <motion.section {...fadeUp} transition={{ delay: .04 }} className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-5 py-3.5 dark:border-dark-outline-variant">
+        <h2 className="flex items-center gap-2 font-title text-title-md"><Settings2 size={16} className="text-light-primary" />How to read this page</h2>
+        <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">Assign less, not more</span>
+      </div>
+      <div className="grid gap-3 p-4 md:grid-cols-3">
+        {[
+          ['Identity', 'The agent name is the identity the gateway resolves. Unknown or disabled agents are denied.', 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
+          ['Tool grants', 'Only tools on this list can be called. Everything else is denied by the unassigned-tool rule.', 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]'],
+          ['Live behaviour', 'Disabling an agent takes effect on the very next request — no redeploy and no client change.', 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'],
+        ].map(([title, desc, tone]) => <div key={title} className="flex items-start gap-3 rounded-xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container-low"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><ShieldCheck size={16} /></span><div><p className="font-label text-label-lg">{title}</p><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{desc}</p></div></div>)}
+      </div>
+    </motion.section>
+
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 rounded-full border border-light-outline-variant bg-light-surface-container-low p-1 dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+          {[['ALL', 'All', stats.agents], ['active', 'Active', stats.active], ['inactive', 'Disabled', stats.disabled]].map(([k, l, n]) => (
+            <button key={k} onClick={() => setStatus(k)} className={`rounded-full px-3 py-1.5 font-label text-label-md transition ${status === k ? 'bg-light-secondary text-light-on-secondary dark:bg-dark-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant hover:bg-light-surface-container dark:text-dark-on-surface-variant dark:hover:bg-dark-surface-container'}`}>{l} <span className="ml-0.5 tabular-nums opacity-60">{n}</span></button>
+          ))}
+        </div>
+      </div>
+      <SearchInput value={q} onChange={setQ} placeholder="Search agents…" />
+    </div>
+
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {filtered.map((a, i) => {
+        const rs = data.reqs.filter((r) => r.agent_id === a.id || r.agent_name === a.name);
+        const allowed = rs.filter((r) => r.decision === 'ALLOW').length; const denied = rs.filter((r) => r.decision === 'DENY').length;
+        const active = a.status === 'active';
+        return (
+          <motion.article key={a.id} {...fadeUp} transition={{ delay: i * .04 }} className={`card card-shine group relative flex flex-col gap-3 overflow-hidden p-4 transition hover:-translate-y-0.5 hover:border-light-primary/30 ${active ? '' : 'opacity-75'}`}>
+            <div className="flex items-start gap-3">
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${TONES[i % TONES.length]}`}><Bot size={20} /></span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2"><h3 className="truncate font-title text-title-md">{a.name}</h3><span className={`flex items-center gap-1 text-label-sm ${active ? 'text-[#15803D] dark:text-[#86EFAC]' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}><span className={`h-1.5 w-1.5 rounded-full ${active ? 'animate-pulse bg-emerald-500' : 'bg-light-outline dark:bg-dark-outline'}`} />{active ? 'Active' : 'Disabled'}</span></div>
+                <p className="mt-0.5 line-clamp-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{a.description || 'No description'}</p>
+                <p className="mt-1 font-mono text-[10px] text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">{a.id}</p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`chip ${ENV_CHIP}`}>{a.environment || 'demo'}</span>
+              <span className={`chip ${ENV_CHIP}`}>owner · {a.owner || '—'}</span>
+              <span className={`chip ${ENV_CHIP}`}><Clock3 size={11} />{a.last_seen_at ? fmtDate(a.last_seen_at) : 'never seen'}</span>
+            </div>
+
+            <div>
+              <p className="mb-1.5 flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Wrench size={12} />Assigned tools <span className="ml-auto tabular-nums">{a.tools?.length || 0}</span></p>
+              <div className="flex flex-wrap gap-1">
+                {(a.tools || []).map((t) => <span key={t} className="chip bg-light-surface-container-low font-mono text-[10px] text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">{t}</span>)}
+                {!a.tools?.length && <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No tools granted — every call will be denied.</span>}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low p-2.5 text-center dark:bg-dark-surface-container-low">
+              <div><p className="font-display text-lg tabular-nums">{rs.length}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Calls</p></div>
+              <div><p className="font-display text-lg tabular-nums text-[#15803D] dark:text-[#86EFAC]">{allowed}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Allowed</p></div>
+              <div><p className="font-display text-lg tabular-nums text-[#B91C1C] dark:text-[#FCA5A5]">{denied}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Blocked</p></div>
+            </div>
+
+            <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-light-outline-variant pt-3 dark:border-dark-outline-variant">
+              <button onClick={() => { setAgentFilter(a.name); document.getElementById('agent-activity')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="inline-flex items-center gap-1 text-label-sm font-label text-light-primary hover:underline">View activity <ChevronRight size={13} /></button>
+              <span className="ml-auto flex items-center gap-2">
+                {isAdmin ? <>
+                  <button onClick={() => openEdit(a)} className="rounded-full border border-light-outline-variant px-2.5 py-1 text-label-sm hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant"><Pencil size={12} className="mr-1 inline" />Edit</button>
+                  <button onClick={() => active ? setConfirm(a) : setActive(a, true)} className={`rounded-full px-2.5 py-1 text-label-sm transition ${active ? 'border border-light-outline-variant text-light-on-surface-variant hover:border-light-error hover:text-light-error dark:border-dark-outline-variant' : 'bg-[#DCFCE7] text-[#15803D] hover:bg-[#BBF7D0] dark:bg-[#0D2A19] dark:text-[#86EFAC]'}`}>{active ? <><Ban size={12} className="mr-1 inline" />Disable</> : <><CheckCircle2 size={12} className="mr-1 inline" />Enable</>}</button>
+                </> : <span className="inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Lock size={12} />View only</span>}
+              </span>
+            </div>
+          </motion.article>
+        );
+      })}
+    </div>
+
+    {!filtered.length && <Empty icon={SearchX} title="No agents match" sub="Try a different search or status filter." action={isAdmin ? <button onClick={openCreate} className="btn-dark"><Plus size={15} />Register an agent</button> : null} />}
+
+    <Panel icon={Activity} title="Recent agent activity" subtitle="The latest requests from the selected agent." className="scroll-mt-6" delay={.1}
+      actions={<select value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)} className="input !w-auto !rounded-full !py-1.5 text-label-md">
+        <option value="ALL">All agents</option>
+        {data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}
+      </select>} bodyClass="p-0">
+      <div id="agent-activity" className="w-full overflow-x-auto">
+        <table className="w-full min-w-[720px] text-left">
+          <thead className="bg-light-surface-container-low dark:bg-dark-surface-container-low"><tr><th className="lbl">When</th><th className="lbl">Agent</th><th className="lbl">Tool</th><th className="lbl">Decision</th><th className="lbl">Status</th><th className="lbl">Reason</th></tr></thead>
+          <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            {agentActivity.map((r) => <tr key={r.id} className="hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low"><td className="cell whitespace-nowrap text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{fmtDate(r.created_at)}</td><td className="cell font-label text-label-md">{r.agent_name}</td><td className="cell font-mono text-[12px]">{r.tool_name}</td><td className="cell"><DecisionBadge d={r.decision} /></td><td className="cell"><StatusPill s={r.status} /></td><td className="cell text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{String(r.reason_code || '').replaceAll('_', ' ').toLowerCase()}</td></tr>)}
+            {!agentActivity.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No activity recorded for this agent yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between border-t border-light-outline-variant px-5 py-3 dark:border-dark-outline-variant">
+        <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Denied requests never reached the tool.</p>
+        <Link to="/app/gateway" className="inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:gap-2">Open gateway <ArrowRight size={14} /></Link>
+      </div>
+    </Panel>
+
+    <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.mode === 'create' ? 'Register an AI agent' : `Edit ${editing?.agent?.name || 'agent'}`}
+      subtitle="Agents can only use the tools you tick here. The gateway denies everything else." wide
+      footer={<>
+        <button onClick={() => setEditing(null)} className="btn-ghost">Cancel</button>
+        <button onClick={save} disabled={busy || !form.name.trim()} className="btn-dark disabled:opacity-60">{busy ? 'Saving…' : editing?.mode === 'create' ? 'Register agent' : 'Save changes'}</button>
+      </>}>
+      <form onSubmit={save} className="flex flex-col gap-4">
+        {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
+        <Field label="Agent name" hint="This exact name is the identity sent to the gateway."><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. BillingBot" className="input" required /></Field>
+        <Field label="Description"><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} placeholder="What does this agent do?" className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
+        <div>
+          <p className="mb-2 font-label text-label-md">Allowed tools</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {data.tools.map((t) => {
+              const on = form.tools.includes(t.name);
+              return <button type="button" key={t.id} onClick={() => toggleTool(t.name)} className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${on ? 'border-light-primary bg-[#FFF3EE] dark:bg-[#2A1610]' : 'border-light-outline-variant hover:border-light-primary/50 dark:border-dark-outline-variant'}`}>
+                <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-light-primary bg-light-primary text-white' : 'border-light-outline dark:border-dark-outline'}`}>{on && <CheckCircle2 size={11} />}</span>
+                <span><span className="block font-mono text-[11.5px]">{t.name}</span><span className="block text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.sensitivity} sensitivity · {t.description}</span></span>
+              </button>;
+            })}
+          </div>
+        </div>
+        {editing?.mode === 'edit' && <Notice toneName="warning" icon={AlertTriangle}>Changes are audited and apply to the next gateway request. Removing a tool revokes it immediately.</Notice>}
+      </form>
+    </Modal>
+
+    <Modal open={!!confirm} onClose={() => setConfirm(null)} title={`Disable ${confirm?.name}?`} subtitle="This is a server-side change, not a UI state."
+      footer={<><button onClick={() => setConfirm(null)} className="btn-ghost">Keep active</button><button onClick={() => setActive(confirm, false)} disabled={busy} className="inline-flex items-center gap-2 rounded-full bg-light-error px-4 py-2.5 text-label-md font-label text-white hover:opacity-90 disabled:opacity-60"><Ban size={15} />Disable agent</button></>}>
+      <Notice toneName="warning">The next request from <b>{confirm?.name}</b> will be denied with <span className="font-mono">AGENT_DISABLED</span>. Existing approvals are re-evaluated before execution.</Notice>
+      <p className="mt-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">You can re-enable the agent at any time. Both actions are appended to the audit chain.</p>
+    </Modal>
+  </Page>);
+}

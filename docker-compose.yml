@@ -1,0 +1,49 @@
+name: aiguard
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aiguard
+      POSTGRES_PASSWORD: aiguard_demo_only
+      POSTGRES_DB: aiguard
+    ports:
+      - "55432:5432"
+    volumes:
+      - aiguard_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiguard -d aiguard"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  api:
+    build: ./backend
+    environment:
+      AIGUARD_ENV: production
+      DATABASE_URL: postgresql+psycopg://aiguard:aiguard_demo_only@db:5432/aiguard
+      CLIENT_ORIGIN: http://localhost:8000
+      ALLOW_DEMO_LOGIN: "true"          # demo only; remove in a real deployment
+      COOKIE_SECURE: "false"            # true behind HTTPS
+      JWT_SECRET: change-me
+    ports:
+      - "9000:9000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./client:/app
+    environment:
+      VITE_API_URL: http://localhost:9000
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "8000:8000"
+    depends_on:
+      - api
+
+volumes:
+  aiguard_pgdata:

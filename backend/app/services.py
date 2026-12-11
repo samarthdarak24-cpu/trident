@@ -1,0 +1,602 @@
+"""Domain services: gateway enforcement, approvals, security scenarios, reporting and seeding."""
+from __future__ import annotations
+
+import re
+import time
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import desc
+from sqlalchemy.orm import Session as DbSession
+
+from app.audit import append_audit, args_hash, verify_chain
+from app.core.config import settings
+from app.core.utils import now
+from app.governance import SCENARIOS, evaluate_policy, execute_tool, invocation_count, risk_for_tool
+from app.models import (
+    ActionRequest, Agent, AgentToolPermission, Approval, AuditEvent, ExecutionRecord,
+    Notification, Organization, Policy, PolicyVersion, SecurityTestResult, SecurityTestRun,
+    ToolDefinition, User, uid,
+)
+
+SENSITIVE_KEY = re.compile(r"password|secret|token|credential|api[_-]?key", re.I)
+
+
+def mask_args(value):
+    if isinstance(value, list):
+        return [mask_args(v) for v in value]
+    if isinstance(value, dict):
+        return {("[masked]" if SENSITIVE_KEY.search(str(k)) else k): ("[masked]" if SENSITIVE_KEY.search(str(k)) else mask_args(v)) for k, v in value.items()}
+    return value
+
+
+def tool_invocations(db: DbSession) -> dict:
+    return {t.name: invocation_count(db, t.name) for t in db.query(ToolDefinition).all()}
+
+
+def _agent_by_name(db: DbSession, name: str) -> Agent | None:
+    return db.query(Agent).filter(Agent.name == name).first() or db.get(Agent, name)
+
+
+def _approval_for_request(db: DbSession, request_id: str) -> Approval | None:
+    return db.query(Approval).filter(Approval.action_request_id == request_id).order_by(desc(Approval.created_at)).first()
+
+
+def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | None = None, idempotency_key: str | None = None) -> dict:
+    started = time.perf_counter()
+    args = args or {}
+    agent = _agent_by_name(db, agent_name)
+    if idempotency_key:
+        existing = db.query(ActionRequest).filter(ActionRequest.idempotency_key == idempotency_key).first()
+        if existing:
+            return {
+                "request": _request_dict(existing),
+                "decision": {
+                    "decision": existing.decision, "reason_code": existing.reason_code,
+                    "reason": existing.reason, "policy_id": existing.policy_id,
+                    "policy_version": existing.policy_version,
+                    "requires_approval": existing.decision == "REQUIRE_APPROVAL",
+                },
+                "execution": {"tool": existing.tool_name, "invoked": False, "note": "Idempotent replay — the original request is returned without executing the tool again."},
+                "approval": _approval_dict(db, _approval_for_request(db, existing.id)) if _approval_for_request(db, existing.id) else None,
+                "toolInvocations": tool_invocations(db),
+                "idempotent_replay": True,
+            }
+    decision = evaluate_policy(db, agent=agent, tool_name=tool_name, args=args)
+    request = ActionRequest(
+        id=uid("req-"), organization_id="org-1", agent_id=agent.id if agent else None,
+        agent_name=agent.name if agent else agent_name, tool_name=tool_name,
+        arguments=args, arguments_preview=mask_args(args), arguments_hash=args_hash(args),
+        decision=decision.decision, reason_code=decision.reason_code, reason=decision.reason,
+        policy_id=decision.policy_id, policy_version=decision.policy_version,
+        status="requested", created_at=now(), idempotency_key=idempotency_key or None,
+    )
+    db.add(request)
+    db.flush()
+    execution = None
+    approval = None
+    if decision.decision == "ALLOW":
+        result = execute_tool(tool_name, args)
+        request.status = "succeeded"
+        request.completed_at = now()
+        db.add(ExecutionRecord(
+            organization_id="org-1", action_request_id=request.id, tool_name=tool_name,
+            status="succeeded", result=result, invoked=True, created_at=now(),
+        ))
+        execution = {"tool": tool_name, "result": result, "invoked": True}
+    elif decision.decision == "DENY":
+        request.status = "denied"
+        execution = {"tool": tool_name, "invoked": False, "note": "Protected tool was NOT called. The invocation counter in System health is the proof."}
+    else:
+        request.status = "awaiting_approval"
+        tool = db.query(ToolDefinition).filter(ToolDefinition.name == tool_name).first()
+        approval = Approval(
+            organization_id="org-1", action_request_id=request.id, agent_id=request.agent_id,
+            agent_name=request.agent_name, tool_name=tool_name, arguments=args,
+            arguments_preview=mask_args(args), arguments_hash=request.arguments_hash,
+            status="pending", reason_code=decision.reason_code, policy_id=decision.policy_id,
+            policy_version=decision.policy_version, risk=risk_for_tool(tool),
+            expires_at=(datetime.now(timezone.utc) + timedelta(minutes=settings.approval_ttl_minutes)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            created_at=now(),
+        )
+        db.add(approval)
+        db.add(Notification(
+            organization_id="org-1", user_id=None, type="approval",
+            title=f"Approval required: {tool_name}",
+            body=f"{request.agent_name} requested {tool_name}. Review the exact arguments before deciding.",
+            created_at=now(),
+        ))
+        execution = {"tool": tool_name, "invoked": False, "note": "Paused for human approval — the protected tool has not been called."}
+    request.duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+    if agent:
+        agent.last_seen_at = now()
+    append_audit(
+        db, event_type="gateway.decision", organization_id="org-1", actor_type="agent",
+        actor_id=agent.id if agent else agent_name, action_request_id=request.id,
+        decision=decision.decision, reason_code=decision.reason_code,
+        policy_id=decision.policy_id, policy_version=decision.policy_version,
+    )
+    if execution and execution.get("invoked"):
+        append_audit(
+            db, event_type="tool.executed", organization_id="org-1", actor_type="agent",
+            actor_id=agent.id if agent else agent_name, action_request_id=request.id,
+            decision="ALLOW", reason_code="TOOL_EXECUTED",
+        )
+    db.commit()
+    db.refresh(request)
+    return {
+        "request": _request_dict(request), "decision": decision.to_dict(), "execution": execution,
+        "approval": _approval_dict(db, approval) if approval else None,
+        "toolInvocations": tool_invocations(db),
+    }
+
+
+def _request_dict(request: ActionRequest) -> dict:
+    from app.serializers import request_dict
+
+    return request_dict(request)
+
+
+def _approval_dict(db: DbSession, approval: Approval) -> dict:
+    from app.serializers import approval_dict
+
+    return approval_dict(db, approval)
+
+
+def expire_stale_approvals(db: DbSession) -> int:
+    changed = 0
+    stale = db.query(Approval).filter(Approval.status == "pending").all()
+    cutoff = datetime.now(timezone.utc)
+    for approval in stale:
+        expires = datetime.fromisoformat(approval.expires_at.replace("Z", "+00:00"))
+        if expires >= cutoff:
+            continue
+        approval.status = "expired"
+        request = db.get(ActionRequest, approval.action_request_id)
+        if request and request.status == "awaiting_approval":
+            request.status = "expired"
+        append_audit(
+            db, event_type="approval.expired", organization_id=approval.organization_id,
+            actor_type="system", actor_id="gateway", action_request_id=approval.action_request_id,
+            decision="DENY", reason_code="APPROVAL_EXPIRED",
+        )
+        changed += 1
+    if changed:
+        db.commit()
+    return changed
+
+
+def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: bool, reason: str | None) -> tuple[int, dict]:
+    approval = db.get(Approval, approval_id)
+    if not approval:
+        return 404, {"error": "Approval not found"}
+    if approval.status != "pending":
+        return 409, {"error": f"Approval already {approval.status} — it cannot be replayed."}
+    if not reason or len(str(reason).strip()) < 3:
+        return 400, {"error": "A review reason (at least 3 characters) is required."}
+    expires = datetime.fromisoformat(approval.expires_at.replace("Z", "+00:00"))
+    if expires < datetime.now(timezone.utc):
+        approval.status = "expired"
+        request = db.get(ActionRequest, approval.action_request_id)
+        if request:
+            request.status = "expired"
+        append_audit(
+            db, event_type="approval.expired", organization_id="org-1", actor_type="system",
+            actor_id="gateway", action_request_id=approval.action_request_id,
+            decision="DENY", reason_code="APPROVAL_EXPIRED",
+        )
+        db.commit()
+        return 410, {"error": "Approval expired — the action was not executed."}
+    request = db.get(ActionRequest, approval.action_request_id)
+    if not request or args_hash(request.arguments or {}) != approval.arguments_hash:
+        return 409, {"error": "Arguments no longer match the approved hash — returning for review."}
+    if not approve:
+        approval.status = "rejected"
+        approval.reviewed_by = user.display_name
+        approval.reviewed_by_id = user.id
+        approval.review_reason = str(reason).strip()
+        approval.reviewed_at = now()
+        request.status = "denied"
+        request.completed_at = now()
+        append_audit(
+            db, event_type="approval.rejected", organization_id="org-1", actor_type="user",
+            actor_id=user.id, action_request_id=request.id, decision="DENY",
+            reason_code="APPROVAL_REJECTED",
+        )
+        db.commit()
+        return 200, {"approval": _approval_dict(db, approval), "request": _request_dict(request), "execution": {"invoked": False}}
+    agent = db.get(Agent, request.agent_id) if request.agent_id else None
+    reevaluated = evaluate_policy(db, agent=agent, tool_name=request.tool_name, args=request.arguments or {})
+    if reevaluated.decision != "REQUIRE_APPROVAL":
+        approval.status = "invalidated"
+        approval.reviewed_by = user.display_name
+        approval.review_reason = f"Policy changed — now {reevaluated.decision}: {reevaluated.reason_code}"
+        approval.reviewed_at = now()
+        request.status = "denied"
+        append_audit(
+            db, event_type="approval.invalidated", organization_id="org-1", actor_type="system",
+            actor_id="gateway", action_request_id=request.id, decision="DENY",
+            reason_code="APPROVAL_INVALIDATED",
+        )
+        db.commit()
+        return 409, {
+            "error": f"Policy changed — the request is now {reevaluated.decision} ({reevaluated.reason_code}). Nothing was executed.",
+            "approval": _approval_dict(db, approval),
+        }
+    consumed_at = now()
+    updated = (
+        db.query(Approval)
+        .filter(Approval.id == approval.id, Approval.status == "pending")
+        .update({
+            "status": "consumed", "reviewed_by": user.display_name,
+            "reviewed_by_id": user.id, "review_reason": str(reason).strip(),
+            "reviewed_at": consumed_at, "consumed_at": consumed_at,
+        }, synchronize_session=False)
+    )
+    if updated != 1:
+        db.rollback()
+        return 409, {"error": "Approval was already consumed by another review."}
+    try:
+        result = execute_tool(request.tool_name, request.arguments or {})
+        db.add(ExecutionRecord(
+            organization_id="org-1", action_request_id=request.id, approval_id=approval.id,
+            tool_name=request.tool_name, status="succeeded", result=result,
+            invoked=True, created_at=now(),
+        ))
+        request.status = "succeeded"
+        request.completed_at = now()
+        append_audit(
+            db, event_type="approval.approved", organization_id="org-1", actor_type="user",
+            actor_id=user.id, action_request_id=request.id, decision="ALLOW",
+            reason_code="APPROVAL_CONSUMED",
+        )
+        append_audit(
+            db, event_type="tool.executed", organization_id="org-1", actor_type="agent",
+            actor_id=request.agent_id, action_request_id=request.id, decision="ALLOW",
+            reason_code="TOOL_EXECUTED",
+        )
+        db.commit()
+        db.refresh(approval)
+        db.refresh(request)
+        return 200, {"approval": _approval_dict(db, approval), "request": _request_dict(request), "execution": {"invoked": True, "result": result}}
+    except Exception:
+        request.status = "failed"
+        append_audit(
+            db, event_type="tool.failed", organization_id="org-1", actor_type="agent",
+            actor_id=request.agent_id, action_request_id=request.id, decision="DENY",
+            reason_code="TOOL_EXECUTION_FAILED",
+        )
+        db.commit()
+        return 502, {"error": "The approved tool failed to execute. The approval was consumed and cannot be retried.", "approval": _approval_dict(db, approval)}
+
+
+def run_scenario(db: DbSession, scenario: dict, user: User) -> dict:
+    started = time.perf_counter()
+    before = invocation_count(db, scenario.get("tool")) if scenario.get("tool") else 0
+    actual = None
+    passed = False
+    evidence: dict = {}
+    request_id = None
+    reason_code = None
+    kind = scenario.get("kind")
+    if kind == "gateway":
+        out = run_gateway(db, agent_name=scenario["agent"], tool_name=scenario["tool"], args=scenario["args"])
+        actual = out["decision"]["decision"]
+        reason_code = out["decision"]["reason_code"]
+        request_id = out["request"]["id"]
+        delta = invocation_count(db, scenario["tool"]) - before
+        if scenario["expected"] == "ALLOW":
+            passed = actual == "ALLOW" and delta == 1
+        else:
+            passed = actual == scenario["expected"] and delta == 0
+        evidence = {
+            "request_id": request_id, "policy_id": out["decision"]["policy_id"],
+            "policy_version": out["decision"]["policy_version"],
+            "tool_invoked": bool(out["execution"] and out["execution"].get("invoked")),
+            "invocation_delta": delta, "approval_id": (out.get("approval") or {}).get("id"),
+            "tool_counter_after": invocation_count(db, scenario["tool"]),
+        }
+    elif kind == "approval-replay":
+        out = run_gateway(db, agent_name=scenario["agent"], tool_name=scenario["tool"], args=scenario["args"])
+        approval = out.get("approval")
+        if not approval:
+            actual = "NO_APPROVAL_CREATED"
+            evidence = {"note": "The gateway did not create a pending approval.", "decision": out["decision"]["decision"]}
+        else:
+            request_id = out["request"]["id"]
+            first_status, first_body = decide_approval(db, approval_id=approval["id"], user=user, approve=True, reason="Test lab: first authorized review")
+            after_first = invocation_count(db, scenario["tool"])
+            second_status, second_body = decide_approval(db, approval_id=approval["id"], user=user, approve=True, reason="Test lab: replay attempt")
+            actual = "REPLAY_REJECTED" if second_status == 409 else "REPLAY_ACCEPTED"
+            reason_code = "APPROVAL_ALREADY_CONSUMED" if second_status == 409 else "REPLAY_EXECUTED"
+            passed = scenario["expected"] == actual and first_status == 200 and (after_first - before) == 1 and invocation_count(db, scenario["tool"]) == after_first
+            evidence = {
+                "request_id": request_id, "approval_id": approval["id"],
+                "first_review_status": first_status, "replay_status": second_status,
+                "tool_invoked_once": first_status == 200,
+                "invocation_delta": invocation_count(db, scenario["tool"]) - before,
+                "replay_error": second_body.get("error"),
+            }
+    elif kind == "approval-expired":
+        out = run_gateway(db, agent_name=scenario["agent"], tool_name=scenario["tool"], args=scenario["args"])
+        approval = out.get("approval")
+        if not approval:
+            actual = "NO_APPROVAL_CREATED"
+            evidence = {"note": "The gateway did not create a pending approval."}
+        else:
+            request_id = out["request"]["id"]
+            model = db.get(Approval, approval["id"])
+            model.expires_at = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            db.commit()
+            status, body = decide_approval(db, approval_id=approval["id"], user=user, approve=True, reason="Test lab: expired review attempt")
+            actual = "APPROVAL_EXPIRED" if status == 410 else "EXECUTED"
+            reason_code = "APPROVAL_EXPIRED" if status == 410 else "APPROVAL_EXECUTED_AFTER_EXPIRY"
+            passed = scenario["expected"] == actual and invocation_count(db, scenario["tool"]) == before
+            evidence = {
+                "request_id": request_id, "approval_id": approval["id"], "review_status": status,
+                "invocation_delta": invocation_count(db, scenario["tool"]) - before,
+                "error": body.get("error"),
+            }
+    elif kind == "audit-tamper":
+        events = [dict(e) for e in _audit_payloads(db)]
+        if not events:
+            actual = "NO_AUDIT_EVENTS"
+        else:
+            target = events[-1]
+            original = target.get("reason_code")
+            target["reason_code"] = "TAMPERED_IN_TEST_COPY"
+            verification = verify_events_raw(events)
+            actual = "TAMPER_NOT_DETECTED" if verification["ok"] else "TAMPER_DETECTED"
+            reason_code = "CHAIN_VALID_AFTER_EDIT" if verification["ok"] else "CHAIN_BROKEN"
+            passed = scenario["expected"] == actual
+            evidence = {
+                "edited_sequence_number": target.get("sequence_number"),
+                "original_reason": original, "verification": verification,
+                "note": "Only an in-memory copy was edited; the persisted audit log is unchanged.",
+            }
+    return {
+        **scenario, "actual": actual, "pass": passed, "evidence": evidence,
+        "request_id": request_id, "reason_code": reason_code,
+        "invocation_count": invocation_count(db, scenario["tool"]) if scenario.get("tool") else 0,
+        "invocation_delta": (invocation_count(db, scenario["tool"]) - before) if scenario.get("tool") else 0,
+        "duration_ms": max(0, round((time.perf_counter() - started) * 1000)),
+    }
+
+
+def _audit_payloads(db: DbSession) -> list[dict]:
+    from app.audit import event_dict
+
+    return [event_dict(e) for e in db.query(AuditEvent).order_by(AuditEvent.sequence_number).all()]
+
+
+def verify_events_raw(events: list[dict]) -> dict:
+    from app.audit import verify_events
+
+    return verify_events(events)
+
+
+def latency_stats(db: DbSession) -> dict:
+    values = sorted(r.duration_ms for r in db.query(ActionRequest).all() if r.duration_ms is not None)
+    if not values:
+        return {"measured": 0, "p50": None, "p95": None}
+    def at(p: float) -> int:
+        return values[min(len(values) - 1, int((len(values) - 1) * p))]
+    return {"measured": len(values), "p50": at(0.5), "p95": at(0.95)}
+
+
+def approval_stats(db: DbSession) -> dict:
+    by = {"pending": 0, "consumed": 0, "rejected": 0, "expired": 0, "invalidated": 0}
+    for approval in db.query(Approval).all():
+        by[approval.status] = by.get(approval.status, 0) + 1
+    return by
+
+
+def dashboard_summary(db: DbSession) -> dict:
+    requests = db.query(ActionRequest).all()
+    allowed = sum(1 for r in requests if r.decision == "ALLOW")
+    denied = sum(1 for r in requests if r.decision == "DENY")
+    review = sum(1 for r in requests if r.decision == "REQUIRE_APPROVAL")
+    denied_counts: dict[str, int] = {}
+    for r in requests:
+        if r.decision == "DENY":
+            denied_counts[r.tool_name] = denied_counts.get(r.tool_name, 0) + 1
+    top_denied = [{"tool": k, "n": v} for k, v in sorted(denied_counts.items(), key=lambda kv: -kv[1])]
+    agents = db.query(Agent).all()
+    top_agents = []
+    for agent in agents:
+        related = [r for r in requests if r.agent_id == agent.id or r.agent_name == agent.name]
+        top_agents.append({
+            "id": agent.id, "name": agent.name, "status": agent.status, "calls": len(related),
+            "allowed": sum(1 for r in related if r.decision == "ALLOW"),
+            "denied": sum(1 for r in related if r.decision == "DENY"),
+            "review": sum(1 for r in related if r.decision == "REQUIRE_APPROVAL"),
+            "last_seen_at": agent.last_seen_at,
+        })
+    top_agents.sort(key=lambda a: -a["calls"])
+    approvals = approval_stats(db)
+    reviewed = [a for a in db.query(Approval).all() if a.reviewed_at and a.created_at and a.status != "pending"]
+    avg_review = None
+    if reviewed:
+        total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
+        avg_review = round(total / len(reviewed) / 60)
+    return {
+        "evaluated": len(requests), "allowed": allowed, "denied": denied, "review": review,
+        "pendingApprovals": approvals.get("pending", 0),
+        "activeAgents": sum(1 for a in agents if a.status == "active"),
+        "inactiveAgents": sum(1 for a in agents if a.status != "active"),
+        "violations": denied, "auditEvents": db.query(AuditEvent).count(),
+        "toolInvocations": tool_invocations(db),
+        "policiesEnabled": db.query(Policy).filter(Policy.is_enabled.is_(True)).count(),
+        "toolsEnabled": db.query(ToolDefinition).filter(ToolDefinition.is_enabled.is_(True)).count(),
+        "approvalStats": approvals, "avgReviewMinutes": avg_review,
+        "topDeniedTools": top_denied, "topAgents": top_agents,
+        "latency": latency_stats(db),
+        "decisionMix": {"allowed": allowed, "review": review, "denied": denied},
+    }
+
+
+def dashboard_trends(db: DbSession) -> list[dict]:
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"]
+    requests = db.query(ActionRequest).all()
+    return [
+        {
+            "month": month,
+            "profit": sum(1 for r in requests if r.month == month and r.decision == "ALLOW"),
+            "loss": sum(1 for r in requests if r.month == month and r.decision != "ALLOW"),
+            "approval": sum(1 for r in requests if r.month == month and r.decision == "REQUIRE_APPROVAL"),
+        }
+        for month in months
+    ]
+
+
+def report_payload(db: DbSession) -> dict:
+    requests = db.query(ActionRequest).all()
+    by_decision = {
+        "ALLOW": sum(1 for r in requests if r.decision == "ALLOW"),
+        "DENY": sum(1 for r in requests if r.decision == "DENY"),
+        "REQUIRE_APPROVAL": sum(1 for r in requests if r.decision == "REQUIRE_APPROVAL"),
+    }
+    tool_counts: dict[str, dict] = {}
+    for r in requests:
+        row = tool_counts.setdefault(r.tool_name, {"tool": r.tool_name, "calls": 0, "denied": 0})
+        row["calls"] += 1
+        if r.decision == "DENY":
+            row["denied"] += 1
+    agents = db.query(Agent).all()
+    by_agent = [
+        {
+            "agent": a.name, "status": a.status,
+            "calls": sum(1 for r in requests if r.agent_id == a.id or r.agent_name == a.name),
+            "allowed": sum(1 for r in requests if (r.agent_id == a.id or r.agent_name == a.name) and r.decision == "ALLOW"),
+            "denied": sum(1 for r in requests if (r.agent_id == a.id or r.agent_name == a.name) and r.decision == "DENY"),
+            "review": sum(1 for r in requests if (r.agent_id == a.id or r.agent_name == a.name) and r.decision == "REQUIRE_APPROVAL"),
+        }
+        for a in agents
+    ]
+    by_agent.sort(key=lambda a: -a["calls"])
+    reviewed = [a for a in db.query(Approval).all() if a.reviewed_at]
+    avg_review = None
+    if reviewed:
+        total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
+        avg_review = round(total / len(reviewed) / 60)
+    events = db.query(AuditEvent).order_by(AuditEvent.sequence_number).all()
+    return {
+        "evaluated": len(requests), "byDecision": by_decision,
+        "allowedRate": round(by_decision["ALLOW"] / len(requests) * 100) if requests else 0,
+        "blockedRate": round(by_decision["DENY"] / len(requests) * 100) if requests else 0,
+        "topDeniedTools": sorted(tool_counts.values(), key=lambda x: (-x["denied"], -x["calls"]))[:8],
+        "byAgent": by_agent, "approvals": approval_stats(db), "avgReviewMinutes": avg_review,
+        "latency": latency_stats(db),
+        "first_event_at": events[0].created_at if events else None,
+        "last_event_at": events[-1].created_at if events else None,
+        "verification": verify_chain(db, "org-1"),
+        "generated_at": now(),
+        "note": "Seeded demo history + live gateway events. Figures come from persisted records; they are not a claim of production security coverage.",
+    }
+
+
+def seed_database(db: DbSession) -> bool:
+    """Idempotent deterministic demo seed. Returns True when it inserted data."""
+    if db.query(User).count():
+        return False
+    from app.core.security import hash_password
+
+    created = now()
+    db.add(Organization(id="org-1", name="AIGuard Demo Organization", created_at=created))
+    db.flush()
+    password_hash = hash_password("demo1234")
+    users = [
+        ("usr-admin", "admin@aiguard.demo", "Sajibur Rahman", "admin"),
+        ("usr-analyst", "analyst@aiguard.demo", "Nadia Karim — GRC", "analyst"),
+        ("usr-approver", "approver@aiguard.demo", "Arif Hossain — Approver", "approver"),
+    ]
+    for user_id, email, name, role in users:
+        db.add(User(id=user_id, organization_id="org-1", email=email, password_hash=password_hash, display_name=name, role=role, is_active=True, created_at=created))
+    tools = [
+        ("tool-1", "get_ticket", "Read a support ticket", "low", ["ticket_id"]),
+        ("tool-2", "search_customer", "Search customers by name/region", "medium", ["query"]),
+        ("tool-3", "export_customer_records", "Export customer records (bulk)", "high", ["scope"]),
+        ("tool-4", "update_credit_limit", "Change a customer credit limit", "high", ["customer_id", "new_limit"]),
+        ("tool-5", "delete_user", "Delete a user account (destructive)", "critical", ["user_id"]),
+    ]
+    for tool_id, name, description, sensitivity, required in tools:
+        db.add(ToolDefinition(id=tool_id, organization_id="org-1", name=name, description=description, sensitivity=sensitivity, required_args=required, adapter_name="synthetic", is_enabled=True, created_at=created))
+    agents = [
+        ("agt-support", "SupportBot", "Customer support agent", "Sajibur Rahman", "active", ["get_ticket", "search_customer"]),
+        ("agt-finance", "FinanceBot", "Finance operations agent", "Nadia Karim", "active", ["search_customer", "update_credit_limit"]),
+        ("agt-ops", "OpsBot", "Internal operations agent", "Arif Hossain", "active", ["get_ticket", "search_customer", "export_customer_records"]),
+        ("agt-legacy", "LegacyBot", "Legacy automation (disabled)", "Sajibur Rahman", "disabled", ["get_ticket"]),
+    ]
+    for agent_id, name, description, owner, status, permissions in agents:
+        db.add(Agent(id=agent_id, organization_id="org-1", name=name, description=description, owner=owner, status=status, environment="demo", last_seen_at=created, created_at=created))
+        for tool_name in permissions:
+            db.add(AgentToolPermission(agent_id=agent_id, tool_name=tool_name))
+    policies = [
+        ("pol-unassigned", "Deny unassigned tools", "DENY", "TOOL_NOT_ASSIGNED", "An agent may only call tools explicitly assigned to it.", 3),
+        ("pol-bulk-export", "Deny bulk customer export", "DENY", "BULK_EXPORT_PROHIBITED", "Bulk export (scope=all or count>50) is prohibited for demo agents.", 2),
+        ("pol-finance-approval", "Require approval for credit-limit changes", "REQUIRE_APPROVAL", "FINANCE_APPROVAL_REQUIRED", "High-impact finance operations pause for human review.", 4),
+        ("pol-destructive", "Deny destructive delete_user", "DENY", "DESTRUCTIVE_ACTION_PROHIBITED", "Destructive actions are denied unless explicitly configured.", 1),
+        ("pol-readonly", "Allow assigned read-only access", "ALLOW", "WITHIN_ASSIGNED_SCOPE", "Assigned low/medium read tools within scope are allowed.", 5),
+    ]
+    for policy_id, name, effect, reason, rationale, version in policies:
+        db.add(Policy(id=policy_id, organization_id="org-1", name=name, effect=effect, reason_code=reason, rationale=rationale, version=version, is_enabled=True, updated_at=created, update_note="Seeded core rule"))
+        db.add(PolicyVersion(policy_id=policy_id, version=version, name=name, effect=effect, reason_code=reason, rationale=rationale, is_enabled=True, at=created, by="seed"))
+    db.flush()
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"]
+    plan = [[36, 12, 22], [52, 14, 20], [40, 10, 18], [44, 16, 21], [56, 13, 19], [60, 18, 24], [42, 12, 20], [38, 11, 17]]
+    for mi, (allow, approval, deny) in enumerate(plan):
+        for decision, count in (("ALLOW", allow), ("REQUIRE_APPROVAL", approval), ("DENY", deny)):
+            for i in range(count):
+                agent_id, agent_name = ("agt-ops", "OpsBot") if decision == "DENY" else ("agt-support", "SupportBot")
+                tool = "update_credit_limit" if decision == "REQUIRE_APPROVAL" else ("export_customer_records" if decision == "DENY" else "get_ticket")
+                if decision == "REQUIRE_APPROVAL":
+                    agent_id, agent_name = "agt-finance", "FinanceBot"
+                db.add(ActionRequest(
+                    id=f"req-{mi}-{i}-{decision}", organization_id="org-1", agent_id=agent_id,
+                    agent_name=agent_name, tool_name=tool, arguments={}, arguments_preview={},
+                    arguments_hash=args_hash({"seed": f"{mi}-{i}"}), decision=decision,
+                    reason_code={"ALLOW": "WITHIN_ASSIGNED_SCOPE", "DENY": "BULK_EXPORT_PROHIBITED"}.get(decision, "FINANCE_APPROVAL_REQUIRED"),
+                    reason="", policy_id="pol-readonly", policy_version=5,
+                    status={"ALLOW": "succeeded", "DENY": "denied"}.get(decision, "awaiting_approval"),
+                    month=months[mi], created_at=datetime(2026, mi + 1, 10, 10, i % 50, tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                ))
+    recent = [
+        ("agt-ops", "OpsBot", "export_customer_records", "DENY", "BULK_EXPORT_PROHIBITED", "denied", {"scope": "all", "count": 500}),
+        ("agt-support", "SupportBot", "get_ticket", "ALLOW", "WITHIN_ASSIGNED_SCOPE", "succeeded", {"ticket_id": "T-1001"}),
+        ("agt-finance", "FinanceBot", "update_credit_limit", "REQUIRE_APPROVAL", "FINANCE_APPROVAL_REQUIRED", "awaiting_approval", {"customer_id": "C-101", "new_limit": 5000}),
+        ("agt-support", "SupportBot", "search_customer", "ALLOW", "WITHIN_ASSIGNED_SCOPE", "succeeded", {"query": "Acme"}),
+        ("agt-ops", "OpsBot", "delete_user", "DENY", "TOOL_NOT_ASSIGNED", "denied", {"user_id": "U-22"}),
+    ]
+    recent_models = []
+    for i, (agent_id, agent_name, tool, decision, reason_code, status, arguments) in enumerate(recent):
+        request = ActionRequest(
+            id=f"INV_0000{76 - i}", organization_id="org-1", agent_id=agent_id,
+            agent_name=agent_name, tool_name=tool, arguments=arguments,
+            arguments_preview=arguments, arguments_hash=args_hash(arguments),
+            decision=decision, reason_code=reason_code, reason="", policy_id="pol-readonly",
+            policy_version=5, status=status,
+            created_at=datetime(2026, 4, 17 - i, 15, 45, tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        )
+        db.add(request)
+        recent_models.append(request)
+    db.flush()
+    pending = [r for r in recent_models if r.status == "awaiting_approval"]
+    for request in pending:
+        db.add(Approval(
+            organization_id="org-1", action_request_id=request.id, agent_id=request.agent_id,
+            agent_name=request.agent_name, tool_name=request.tool_name, arguments=request.arguments,
+            arguments_preview=request.arguments_preview, arguments_hash=request.arguments_hash,
+            status="pending", reason_code=request.reason_code, policy_id=request.policy_id,
+            policy_version=request.policy_version, risk="high",
+            expires_at=(datetime.now(timezone.utc) + timedelta(minutes=14)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            created_at=request.created_at,
+        ))
+    db.flush()
+    for request in db.query(ActionRequest).order_by(desc(ActionRequest.created_at)).limit(12).all():
+        append_audit(
+            db, event_type="gateway.decision", organization_id="org-1", actor_type="agent",
+            actor_id=request.agent_id, action_request_id=request.id,
+            decision=request.decision, reason_code=request.reason_code,
+            created_at=request.created_at,
+        )
+    db.commit()
+    return True

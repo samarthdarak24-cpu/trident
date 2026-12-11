@@ -1,0 +1,34 @@
+@tailwind base; @tailwind components; @tailwind utilities;
+html { scroll-behavior: smooth; }
+body { @apply bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body antialiased; }
+::selection { background: #FFDBD1; }
+.card { @apply bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest rounded-xl border border-light-outline-variant dark:border-dark-outline-variant shadow-[0_1px_2px_rgba(16,24,40,.05),0_1px_3px_rgba(16,24,40,.06)] hover:shadow-[0_4px_14px_rgba(16,24,40,.08)] transition-shadow duration-200; }
+.btn-dark { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary shadow-sm hover:opacity-90 hover:-translate-y-px transition active:scale-[.98]; }
+.btn-ghost { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high transition active:scale-[.98]; }
+.btn-coral { @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-light-primary text-light-on-primary hover:opacity-90 transition active:scale-[.98]; }
+.input { @apply w-full rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-low border border-light-outline-variant dark:border-dark-outline-variant px-4 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary placeholder:text-light-on-surface-variant; }
+.chip { @apply inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-label-sm font-label; }
+th.lbl { @apply px-4 py-3 text-left font-label text-label-md text-light-on-surface-variant dark:text-dark-on-surface-variant; }
+td.cell { @apply px-4 py-3.5 text-body-md; }
+
+/* ── Multicolour animation utilities ─────────────────────────────── */
+@keyframes gradient-pan { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+@keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@keyframes drift-a { 0% { transform: translate(0,0) scale(1); } 100% { transform: translate(70px,-46px) scale(1.18); } }
+@keyframes drift-b { 0% { transform: translate(0,0) scale(1.1); } 100% { transform: translate(-60px,40px) scale(.94); } }
+@keyframes shine-sweep { 0% { transform: translateX(-120%) skewX(-14deg); } 100% { transform: translateX(240%) skewX(-14deg); } }
+.grad-animated { background-size: 220% 220%; animation: gradient-pan 7s ease infinite; }
+.logo-marquee { animation: marquee 30s linear infinite; }
+.logo-marquee:hover { animation-play-state: paused; }
+.drift-a { animation: drift-a 13s ease-in-out infinite alternate; }
+.drift-b { animation: drift-b 17s ease-in-out infinite alternate; }
+.card-shine { position: relative; overflow: hidden; }
+.card-shine::after { content: ''; position: absolute; top: 0; bottom: 0; width: 45%; left: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.22), transparent); transform: translateX(-130%) skewX(-14deg); pointer-events: none; }
+.card-shine:hover::after { animation: shine-sweep .9s ease; }
+@keyframes dash-flow { to { stroke-dashoffset: -32; } }
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
+@keyframes ring-pulse { 0% { transform: scale(.82); opacity: .55; } 70%, 100% { transform: scale(1.55); opacity: 0; } }
+.flow-dash { animation: dash-flow 1.8s linear infinite; }
+.float-slow { animation: float-y 6s ease-in-out infinite; }
+.ring-pulse { animation: ring-pulse 3.2s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) { .grad-animated, .logo-marquee, .drift-a, .drift-b, .flow-dash, .float-slow, .ring-pulse { animation: none !important; } }

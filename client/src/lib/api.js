@@ -1,0 +1,34 @@
+const B = (import.meta.env.VITE_API_URL || '') + '/api/v1';
+async function req(path, opt = {}) {
+  const r = await fetch(B + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opt, body: opt.body ? JSON.stringify(opt.body) : undefined });
+  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; }
+  if (!r.ok) {
+    const e = new Error(j.error || `Request failed (${r.status})`);
+    e.status = r.status; e.data = j; throw e;
+  }
+  return j;
+}
+export const api = {
+  health: () => req('/system/health'),
+  me: () => req('/auth/me'), login: (email, password) => req('/auth/login', { method: 'POST', body: { email, password } }),
+  demoLogin: (role) => req('/auth/demo-login', { method: 'POST', body: { role } }), logout: () => req('/auth/logout', { method: 'POST' }),
+  updateProfile: (b) => req('/auth/profile', { method: 'PATCH', body: b }),
+  changePassword: (b) => req('/auth/password', { method: 'POST', body: b }),
+  summary: () => req('/dashboard/summary'), trends: () => req('/dashboard/trends'), activity: () => req('/dashboard/activity'),
+  agents: () => req('/agents'), createAgent: (b) => req('/agents', { method: 'POST', body: b }), patchAgent: (id, b) => req(`/agents/${id}`, { method: 'PATCH', body: b }),
+  tools: () => req('/tools'), createTool: (b) => req('/tools', { method: 'POST', body: b }), patchTool: (id, b) => req(`/tools/${id}`, { method: 'PATCH', body: b }),
+  policies: () => req('/policies'), createPolicy: (b) => req('/policies', { method: 'POST', body: b }), patchPolicy: (id, b) => req(`/policies/${id}`, { method: 'PATCH', body: b }),
+  policyVersions: (id) => req(`/policies/${id}/versions`), testPolicy: (id, b) => req(`/policies/${id}/test`, { method: 'POST', body: b }), activatePolicy: (id, enabled) => req(`/policies/${id}/activate`, { method: 'POST', body: { is_enabled: enabled } }), rollbackPolicy: (id, version) => req(`/policies/${id}/rollback`, { method: 'POST', body: { version } }),
+  demo: (b) => req('/gateway/demo', { method: 'POST', body: b }), execute: (b) => req('/gateway/execute', { method: 'POST', body: b }), evaluate: (b) => req('/gateway/evaluate', { method: 'POST', body: b }),
+  requests: (q = '') => req(`/action-requests${q}`), request: (id) => req(`/action-requests/${id}`),
+  approvals: (q = '') => req(`/approvals${q}`), approval: (id) => req(`/approvals/${id}`),
+  approve: (id, reason) => req(`/approvals/${id}/approve`, { method: 'POST', body: { reason } }), reject: (id, reason) => req(`/approvals/${id}/reject`, { method: 'POST', body: { reason } }),
+  audit: (q = '') => req(`/audit/events${q}`), auditEvent: (id) => req(`/audit/events/${id}`), verify: () => req('/audit/verify', { method: 'POST' }),
+  report: () => req('/reports/summary'), exportData: (format) => req('/reports/export', { method: 'POST', body: { format } }),
+  scenarios: () => req('/security-tests/scenarios'), runTests: (scenarioId) => req('/security-tests/run', { method: 'POST', body: scenarioId ? { scenario_id: scenarioId } : {} }),
+  testRuns: () => req('/security-tests/runs'), testRun: (id) => req(`/security-tests/runs/${id}`),
+  users: () => req('/users'), createUser: (b) => req('/users', { method: 'POST', body: b }), patchUser: (id, b) => req(`/users/${id}`, { method: 'PATCH', body: b }),
+};
+export const fmtDate = (s) => s ? new Date(s).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
+export const fmtDay = (s) => s ? new Date(s).toLocaleDateString([], { day: '2-digit', month: 'short' }) : '—';
+export const pct = (n, d) => d ? Math.round((n / d) * 100) : 0;
