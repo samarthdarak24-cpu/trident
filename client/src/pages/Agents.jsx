@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   Bot, Plus, Ban, CheckCircle2, Wrench, Activity, ShieldCheck, Search, ChevronRight,
-  Pencil, Lock, AlertTriangle, Boxes, Clock3, ArrowRight, SearchX, Settings2,
+  Pencil, Lock, AlertTriangle, Boxes, Clock3, ArrowRight, SearchX, Settings2, Award,
 } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -65,6 +65,17 @@ export default function Agents() {
       calls: reqs.length, denied: reqs.filter((r) => r.decision === 'DENY').length,
     };
   }, [data]);
+  // Agent ranking: most allowed calls (ties broken by total calls).
+  const agentRanking = useMemo(() => {
+    const agents = data?.agents || []; if (!agents.length) return [];
+    return agents.map((a) => {
+      const rs = data.reqs.filter((r) => r.agent_id === a.id || r.agent_name === a.name);
+      const allowed = rs.filter((r) => r.decision === 'ALLOW').length;
+      const blocked = rs.filter((r) => r.decision === 'DENY').length;
+      return { a, allowed, blocked, total: rs.length };
+    }).sort((x, y) => (y.allowed - x.allowed) || (x.total - y.total));
+  }, [data]);
+  const bestAgent = agentRanking.length ? agentRanking[0] : null;
   const agentActivity = useMemo(() => (data?.reqs || []).filter((r) => agentFilter === 'ALL' || r.agent_name === agentFilter).slice(0, 12), [data, agentFilter]);
 
   if (loading && !data) return <Page><Loading text="Loading the agent registry…" /></Page>;
@@ -90,7 +101,18 @@ export default function Agents() {
       <StatCard icon={CheckCircle2} label="Active now" value={stats.active} sub="Allowed to send requests" meta={`${stats.agents ? Math.round(stats.active / stats.agents * 100) : 0}%`} toneName="green" spark={[1, 1, 2, stats.active]} />
       <StatCard icon={Wrench} label="Tool grants" value={stats.grants} sub="Explicitly assigned permissions" meta="Least privilege" toneName="violet" spark={[1, 2, 3, stats.grants]} />
       <StatCard icon={Activity} label="Recorded calls" value={stats.calls} sub={`${stats.denied} blocked before execution`} meta="All agents" toneName="coral" spark={data.reqs.slice(0, 12).map((r) => r.decision === 'ALLOW' ? 2 : 1)} to="/app/gateway" />
+      {bestAgent && <StatCard icon={Award} label="Best agent" value={bestAgent.a.name} sub={`${bestAgent.allowed} allowed / ${bestAgent.total} total calls`} meta="Most allowed" toneName="green" />}
     </div>
+    <Panel icon={Award} title="Agent ranking" subtitle="Ordered by allowed calls (ties broken by total calls)." bodyClass="p-0">
+      <div className="w-full overflow-x-auto">
+        <table className="w-full min-w-[560px] text-left">
+          <thead className="bg-light-surface-container-low dark:bg-dark-surface-container-low"><tr><th className="lbl">Rank</th><th className="lbl">Agent</th><th className="lbl">Calls</th><th className="lbl">Allowed</th><th className="lbl">Blocked</th></tr></thead>
+          <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
+            {agentRanking.map((r, i) => <tr key={r.a.id} className="hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low"><td className="cell tabular-nums">{i + 1}</td><td className="cell font-label text-label-md">{r.a.name}</td><td className="cell tabular-nums">{r.total}</td><td className="cell tabular-nums text-[#15803D] dark:text-[#86EFAC]">{r.allowed}</td><td className="cell tabular-nums text-[#B91C1C] dark:text-[#FCA5A5]">{r.blocked}</td></tr>)}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
 
     <motion.section {...fadeUp} transition={{ delay: .04 }} className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-5 py-3.5 dark:border-dark-outline-variant">

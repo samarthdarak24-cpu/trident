@@ -1,5 +1,5 @@
 import { motion, animate, useInView, AnimatePresence } from 'framer-motion';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle, ArrowUpRight, Check, CheckCircle2, Copy, Info, LockKeyhole,
@@ -340,9 +340,13 @@ export function AccessDenied({ roles = 'admin', backTo = '/app' }) {
   </Page>;
 }
 
-export function useLoad(fn, deps = []) {
+export function useLoad(fn, deps = [], refreshMs = 5000) {
   const [data, setData] = useState(null); const [err, setErr] = useState(null); const [loading, setLoading] = useState(true);
-  const reload = () => { setLoading(true); Promise.resolve().then(fn).then((d) => { setData(d); setErr(null); }).catch(setErr).finally(() => setLoading(false)); };
+  // Keep the latest loader in a ref so polling always uses the current closure.
+  const fnRef = useRef(fn); fnRef.current = fn;
+  const reload = useCallback(() => { setLoading(true); Promise.resolve().then(() => fnRef.current()).then((d) => { setData(d); setErr(null); }).catch(setErr).finally(() => setLoading(false)); }, []);
   useEffect(reload, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  // Real-time refresh: poll the loader on an interval when refreshMs > 0.
+  useEffect(() => { if (!refreshMs || refreshMs <= 0) return undefined; const t = setInterval(reload, refreshMs); return () => clearInterval(t); }, [refreshMs, reload]);
   return { data, err, loading, reload, setData };
 }

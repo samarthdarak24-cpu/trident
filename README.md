@@ -25,6 +25,8 @@ Agent integrations: scripted agent · optional OpenAI Agents SDK · MCP discover
 The legacy Express implementation in `server/` is kept for reference. Do not run it on port 9000 at the same time
 as FastAPI.
 
+All console pages auto-refresh their data every 5 seconds via the shared `useLoad` polling hook (pass `refreshMs = 0` to opt out). The Agents page also shows a "Best agent" stat card and an agent ranking ordered by allowed calls.
+
 ## Quick start (FastAPI backend)
 
 ```powershell
