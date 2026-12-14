@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import {
   Bot, Plus, Ban, CheckCircle2, Wrench, Activity, ShieldCheck, Search, ChevronRight,
   Pencil, Lock, AlertTriangle, Boxes, Clock3, ArrowRight, SearchX, Settings2, Award,
+  Workflow, Sparkles, Plug, Play, Terminal, ScrollText, Loader2,
 } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -20,10 +21,25 @@ const TONES = [
 ];
 const ENV_CHIP = 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
 
+const AGENT_PRESETS = [
+  { label: 'Ticket read · ALLOW', task: 'Read ticket T-1001', agent: 'LangGraphBot' },
+  { label: 'Customer search · ALLOW', task: 'Search customer Acme', agent: 'LangGraphBot' },
+  { label: 'Credit limit · approval', task: 'Change credit limit C-101 to 5000', agent: 'LangGraphBot' },
+  { label: 'Bulk export · policy DENY', task: 'Bulk export all customers', agent: 'OpsBot' },
+  { label: 'Delete user · DENY', task: 'Delete user U-22', agent: 'LangGraphBot' },
+  { label: 'Multi-step · mixed', task: 'Read ticket T-777, search customer Beta, then bulk export all customers and delete user U-9', agent: 'LangGraphBot' },
+];
+
+const STATUS_CHIP = {
+  ready: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
+  optional: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  off: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
+};
+
 export default function Agents() {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests()]).then(([agents, tools, reqs]) => ({ agents, tools, reqs: reqs.items || [] })));
+  const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests(), api.agentIntegrations().catch(() => null)]).then(([agents, tools, reqs, integrations]) => ({ agents, tools, reqs: reqs.items || [], integrations })));
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('ALL');
   const [editing, setEditing] = useState(null); // null | {mode:'create'} | agent
@@ -32,6 +48,24 @@ export default function Agents() {
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
   const [agentFilter, setAgentFilter] = useState('ALL');
+  const [runnerOpen, setRunnerOpen] = useState(false);
+  const [runner, setRunner] = useState({ task: AGENT_PRESETS[0].task, agent: AGENT_PRESETS[0].agent });
+  const [runResult, setRunResult] = useState(null);
+  const [runErr, setRunErr] = useState(null);
+  const [running, setRunning] = useState(false);
+
+  const openRunner = (preset) => {
+    setRunner({ task: preset?.task || AGENT_PRESETS[0].task, agent: preset?.agent || 'LangGraphBot' });
+    setRunResult(null); setRunErr(null); setRunnerOpen(true);
+  };
+  const runAgent = async () => {
+    setRunning(true); setRunErr(null); setRunResult(null);
+    try {
+      const result = await api.runLangGraph({ task: runner.task, agent: runner.agent });
+      setRunResult(result); reload();
+    } catch (x) { setRunErr(x.message); }
+    finally { setRunning(false); }
+  };
 
   const openCreate = () => { setEditing({ mode: 'create' }); setForm({ name: '', description: '', tools: [] }); setMsg(null); };
   const openEdit = (a) => { setEditing({ mode: 'edit', agent: a }); setForm({ name: a.name, description: a.description, tools: [...(a.tools || [])] }); setMsg(null); };
@@ -77,6 +111,33 @@ export default function Agents() {
   }, [data]);
   const bestAgent = agentRanking.length ? agentRanking[0] : null;
   const agentActivity = useMemo(() => (data?.reqs || []).filter((r) => agentFilter === 'ALL' || r.agent_name === agentFilter).slice(0, 12), [data, agentFilter]);
+  const integrations = data?.integrations;
+  const langgraph = integrations?.langgraph;
+  const integrationCards = [
+    {
+      key: 'langgraph', icon: Workflow, title: 'LangGraph', sub: 'langchain-ai/langgraph',
+      state: langgraph?.available ? 'ready' : 'off', stateLabel: langgraph?.available ? 'Ready' : 'Not installed',
+      meta: langgraph ? `${langgraph.version ? `v${langgraph.version}` : 'installed'} · ${langgraph.model} model` : 'status unavailable',
+      note: 'Real ReAct graph. Every tool is a governed gateway wrapper; the model never executes a tool.',
+      action: langgraph?.available && isAdmin ? (
+        <button onClick={() => openRunner()} className="inline-flex items-center gap-1.5 rounded-full bg-light-primary px-3 py-1.5 text-label-sm font-label text-white transition hover:opacity-90"><Play size={13} />Run governed task</button>
+      ) : null,
+    },
+    {
+      key: 'openai', icon: Sparkles, title: 'OpenAI Agents SDK', sub: 'openai/openai-agents-python',
+      state: integrations?.openai?.available ? 'ready' : 'optional', stateLabel: integrations?.openai?.available ? 'Key ready' : 'Optional',
+      meta: integrations?.openai ? `${integrations.openai.sdk_installed ? 'SDK installed' : 'SDK absent'} · ${integrations.openai.api_key_present ? 'key present' : 'no key'}` : 'status unavailable',
+      note: 'Optional model proposer. It proposes a call; the gateway authorizes it.',
+      action: null,
+    },
+    {
+      key: 'mcp', icon: Plug, title: 'MCP discovery', sub: 'modelcontextprotocol/python-sdk',
+      state: integrations?.mcp?.available ? 'ready' : 'off', stateLabel: integrations?.mcp?.available ? 'Configured' : 'Not configured',
+      meta: integrations?.mcp ? `${integrations.mcp.sdk_installed ? 'SDK installed' : 'SDK absent'} · ${integrations.mcp.server_configured ? 'server set' : 'no server'}` : 'status unavailable',
+      note: 'Discovery only. Register the discovered tool and authorize an agent before invocation.',
+      action: null,
+    },
+  ];
 
   if (loading && !data) return <Page><Loading text="Loading the agent registry…" /></Page>;
   if (err) return <Page><ErrorBox e={err} /></Page>;
@@ -103,6 +164,38 @@ export default function Agents() {
       <StatCard icon={Activity} label="Recorded calls" value={stats.calls} sub={`${stats.denied} blocked before execution`} meta="All agents" toneName="coral" spark={data.reqs.slice(0, 12).map((r) => r.decision === 'ALLOW' ? 2 : 1)} to="/app/gateway" />
       {bestAgent && <StatCard icon={Award} label="Best agent" value={bestAgent.a.name} sub={`${bestAgent.allowed} allowed / ${bestAgent.total} total calls`} meta="Most allowed" toneName="green" />}
     </div>
+
+    <motion.section {...fadeUp} transition={{ delay: .03 }} className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-5 py-3.5 dark:border-dark-outline-variant">
+        <div>
+          <h2 className="flex items-center gap-2 font-title text-title-md"><Workflow size={16} className="text-light-primary" />Agent integrations</h2>
+          <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Open-source agents from GitHub, governed end-to-end. The agent proposes; AIGuard decides and audits.</p>
+        </div>
+        <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">framework-agnostic</span>
+      </div>
+      <div className="grid gap-3 p-4 lg:grid-cols-3">
+        {integrationCards.map((c) => (
+          <div key={c.key} className="flex flex-col gap-2.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3.5 dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
+            <div className="flex items-start gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><c.icon size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="font-label text-label-lg">{c.title}</p>
+                <p className="truncate font-mono text-[10px] text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">{c.sub}</p>
+              </div>
+              <span className={`chip ${STATUS_CHIP[c.state]}`}><span className={`h-1.5 w-1.5 rounded-full ${c.state === 'ready' ? 'animate-pulse bg-emerald-500' : 'bg-light-outline dark:bg-dark-outline'}`} />{c.stateLabel}</span>
+            </div>
+            <p className="font-mono text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{c.meta}</p>
+            <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{c.note}</p>
+            {c.action && <div className="mt-auto pt-1">{c.action}</div>}
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-light-outline-variant bg-light-surface-container-low/60 px-5 py-3 dark:border-dark-outline-variant dark:bg-dark-surface-container-low/60">
+        <p className="flex items-center gap-1.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><ShieldCheck size={13} className="text-light-primary" />{integrations?.enforcement || 'AIGuard gateway. An agent or model never authorizes a protected operation.'}</p>
+        {!isAdmin && <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Only a Security Admin can run the agent lab.</span>}
+      </div>
+    </motion.section>
+
     <Panel icon={Award} title="Agent ranking" subtitle="Ordered by allowed calls (ties broken by total calls)." bodyClass="p-0">
       <div className="w-full overflow-x-auto">
         <table className="w-full min-w-[560px] text-left">
@@ -241,6 +334,75 @@ export default function Agents() {
       footer={<><button onClick={() => setConfirm(null)} className="btn-ghost">Keep active</button><button onClick={() => setActive(confirm, false)} disabled={busy} className="inline-flex items-center gap-2 rounded-full bg-light-error px-4 py-2.5 text-label-md font-label text-white hover:opacity-90 disabled:opacity-60"><Ban size={15} />Disable agent</button></>}>
       <Notice toneName="warning">The next request from <b>{confirm?.name}</b> will be denied with <span className="font-mono">AGENT_DISABLED</span>. Existing approvals are re-evaluated before execution.</Notice>
       <p className="mt-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">You can re-enable the agent at any time. Both actions are appended to the audit chain.</p>
+    </Modal>
+
+    <Modal open={runnerOpen} onClose={() => setRunnerOpen(false)} title="Run a governed LangGraph task"
+      subtitle="A real ReAct agent proposes the calls. The AIGuard gateway decides, executes and audits every one." wide
+      footer={<>
+        <button onClick={() => setRunnerOpen(false)} className="btn-ghost">Close</button>
+        <button onClick={runAgent} disabled={running || !runner.task.trim()} className="btn-dark disabled:opacity-60">
+          {running ? <><Loader2 size={15} className="animate-spin" />Running…</> : <><Play size={15} />Run agent</>}
+        </button>
+      </>}>
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-wrap gap-1.5">
+          {AGENT_PRESETS.map((p) => (
+            <button key={p.label} type="button" onClick={() => { setRunner({ task: p.task, agent: p.agent }); setRunResult(null); setRunErr(null); }}
+              className="rounded-full border border-light-outline-variant px-2.5 py-1 text-label-sm transition hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant">{p.label}</button>
+          ))}
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-[190px_1fr]">
+          <Field label="Agent identity" hint="Grants and status are enforced per identity.">
+            <select value={runner.agent} onChange={(e) => setRunner({ ...runner, agent: e.target.value })} className="input">
+              {data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}{a.status !== 'active' ? ' (disabled)' : ''}</option>)}
+            </select>
+          </Field>
+          <Field label="Task" hint="Understands ticket, customer, credit-limit, bulk-export and delete intents — including multi-step sentences.">
+            <textarea value={runner.task} onChange={(e) => setRunner({ ...runner, task: e.target.value })} rows={2}
+              className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+          </Field>
+        </div>
+
+        {runErr && <Notice toneName="error">{runErr}</Notice>}
+
+        {runResult && (
+          <div className="flex flex-col gap-3 rounded-xl border border-light-outline-variant p-3.5 dark:border-dark-outline-variant">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="chip bg-light-surface-container font-mono text-[10px] dark:bg-dark-surface-container"><Terminal size={11} />{runResult.framework?.name} {runResult.framework?.version}</span>
+              <span className="chip bg-light-surface-container text-[10px] dark:bg-dark-surface-container">{runResult.framework?.mode} model</span>
+              <span className="chip bg-light-surface-container text-[10px] dark:bg-dark-surface-container">agent · {runResult.agent}</span>
+              <span className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><ScrollText size={11} />audit-linked</span>
+            </div>
+            <Notice toneName={runResult.steps?.some((s) => s.decision === 'DENY') ? 'warning' : 'info'}>{runResult.final}</Notice>
+
+            {!!runResult.steps?.length && (
+              <div className="flex flex-col gap-3">
+                {runResult.steps.map((s, i) => (
+                  <div key={`${s.request_id || 'step'}-${i}`} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-light-surface-container font-label text-label-sm tabular-nums dark:bg-dark-surface-container">{i + 1}</span>
+                    <div className="min-w-0 flex-1 border-b border-light-outline-variant pb-3 last:border-0 last:pb-0 dark:border-dark-outline-variant">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-[12px]">{s.tool}</span>
+                        <DecisionBadge d={s.decision} />
+                        {s.invoked && <span className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]">executed once</span>}
+                        {s.decision === 'REQUIRE_APPROVAL' && <span className="chip bg-[#FFFBEB] text-[#92400E] dark:bg-[#2A2008] dark:text-[#FDE047]">waiting for a human</span>}
+                      </div>
+                      <p className="mt-1 break-all font-mono text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{JSON.stringify(s.arguments)}</p>
+                      <p className="mt-0.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span className="font-mono">{s.reason_code}</span>{s.policy_id ? ` · ${s.policy_id} v${s.policy_version}` : ''}{s.request_id ? ` · ${s.request_id}` : ''}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-3">
+                        {s.approval_id && <Link to="/app/approvals" className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline">Review approval <ArrowRight size={11} /></Link>}
+                        {!!s.audit_event_ids?.length && <Link to="/app/audit" className="inline-flex items-center gap-1 font-label text-label-sm text-light-primary hover:underline">{s.audit_event_ids.length} audit event(s) <ArrowRight size={11} /></Link>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!runResult.steps?.length && <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No protected tool call was proposed. Try one of the presets above.</p>}
+          </div>
+        )}
+      </div>
     </Modal>
   </Page>);
 }

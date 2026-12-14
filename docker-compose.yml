@@ -20,17 +20,44 @@ services:
   api:
     build: ./backend
     environment:
-      AIGUARD_ENV: production
+      AIGUARD_ENV: ${AIGUARD_ENV:-development}
       DATABASE_URL: postgresql+psycopg://aiguard:aiguard_demo_only@db:5432/aiguard
-      CLIENT_ORIGIN: http://localhost:8000
-      ALLOW_DEMO_LOGIN: "true"          # demo only; remove in a real deployment
-      COOKIE_SECURE: "false"            # true behind HTTPS
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:8000}
+      ALLOW_DEMO_LOGIN: "true"          # demo only; production guard requires false
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}   # true behind HTTPS
+      ANCHOR_KEY: ${ANCHOR_KEY:-dev-anchor-key-change-in-production}
       JWT_SECRET: change-me
+      # Autonomous platform — supply real secrets via an env file, never in git.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.8-flash}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      EVALUATOR_EMAIL: ${EVALUATOR_EMAIL:-evaluator@aiguard.eval}
+      EVALUATOR_PASSWORD: ${EVALUATOR_PASSWORD:-evaluator1234}
+      ALLOW_EVALUATOR_LOGIN: ${ALLOW_EVALUATOR_LOGIN:-true}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:9000/api/v1/connectors/google_workspace/oauth/callback}
+      MCP_SERVER_COMMAND: ${MCP_SERVER_COMMAND:-}
+      MCP_ALLOWED_COMMANDS: ${MCP_ALLOWED_COMMANDS:-}
+      ENABLE_BROWSER: ${ENABLE_BROWSER:-false}
+      BROWSER_ALLOWED_DOMAINS: ${BROWSER_ALLOWED_DOMAINS:-}
+      BROWSER_EXECUTABLE: ${BROWSER_EXECUTABLE:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     ports:
       - "9000:9000"
     depends_on:
       db:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:9000/api/v1/system/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   web:
     image: node:20-alpine

@@ -12,16 +12,27 @@ export function Logo({ size = 36 }) {
     <span className="font-title text-title-lg">AIGuard</span></span>);
 }
 
-export const ROLE_LABEL = { admin: 'Security Admin', analyst: 'GRC Analyst', approver: 'Human Approver' };
+export const ROLE_LABEL = {
+  admin: 'Security Admin', analyst: 'GRC Analyst', approver: 'Human Approver',
+  platform_admin: 'Platform Admin', company_admin: 'Company Admin', employee: 'Employee', evaluator: 'Evaluator',
+};
 export const ROLE_CHIP = {
   admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
   analyst: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
   approver: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  platform_admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
+  company_admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
+  employee: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
+  evaluator: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
 };
 export const ROLE_LINE = {
   admin: 'You can configure agents, tools and policies — every change is audited.',
   analyst: 'Read-only investigation: search decisions, verify evidence and export scoped reports.',
   approver: 'You review the exact sensitive actions waiting for a human decision.',
+  platform_admin: 'You manage the platform, all companies and system health.',
+  company_admin: 'You configure this workspace, integrations, team and agent policies.',
+  employee: 'You submit tasks and review your own execution history.',
+  evaluator: 'You test the platform in an isolated workspace with real evidence.',
 };
 
 export function DecisionBadge({ d }) {

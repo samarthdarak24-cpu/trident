@@ -1,20 +1,22 @@
 import { NavLink, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
-  Search, Bell, Info, ChevronDown, Sun, Moon, LayoutGrid, FlaskConical, Hourglass, FileText,
+  Activity, Search, Bell, Info, ChevronDown, Sun, Moon, LayoutGrid, FlaskConical, Hourglass, FileText,
   Users, Layers, Settings, CircleHelp, LogOut, ShieldCheck, ScrollText, Wrench, Scale,
-  FileBarChart, UserCog, Sparkles, ArrowRight,
+  FileBarChart, UserCog, Sparkles, ArrowRight, MessagesSquare, Plug, Radio, FlaskConical as FlaskIcon, Bot,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLiveEvents, useLiveRefresh } from '../context/LiveContext';
 import { Logo, ROLE_CHIP, ROLE_LABEL } from './ui';
 import { api, fmtDate } from '../lib/api';
 import { useCallback, useEffect, useState } from 'react';
 
 const PILLS = [
-  ['Overview', '/app'], ['Gateway', '/app/gateway'], ['Agents', '/app/agents'],
-  ['Policies', '/app/policies'], ['Approvals', '/app/approvals'], ['Audit', '/app/audit'],
+  ['Overview', '/app'], ['Agent runs', '/app/runs'], ['Gateway', '/app/gateway'],
+  ['Approvals', '/app/approvals'], ['Audit', '/app/audit'],
 ];
 const RAIL = [
   [LayoutGrid, '/app', 'Overview'],
+  [Bot, '/app/runs', 'Agent workspace'],
   [FlaskConical, '/app/gateway', 'Security gateway'],
   [Sparkles, '/app/tests', 'Security test lab'],
   [Hourglass, '/app/approvals', 'Approval centre'],
@@ -22,9 +24,36 @@ const RAIL = [
   [Users, '/app/agents', 'Agent registry'],
   [Layers, '/app/tools', 'Protected tools'],
   [Scale, '/app/policies', 'Policy manager'],
+  [Plug, '/app/integrations', 'Governance integrations'],
+  [Plug, '/app/connectors', 'Integration centre'],
+  [Activity, '/app/providers', 'Provider status'],
   [FileBarChart, '/app/reports', 'Reports'],
   [Settings, '/app/settings', 'Settings'],
 ];
+const LIVE_LABEL = { live: 'Live', connecting: 'Connecting', reconnecting: 'Reconnecting', degraded: 'Degraded', idle: 'Offline' };
+const LIVE_TONE = {
+  live: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
+  connecting: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
+  reconnecting: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
+  degraded: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
+  idle: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
+};
+const LIVE_DOT = { live: 'bg-emerald-500', connecting: 'bg-amber-500 animate-pulse', reconnecting: 'bg-amber-500 animate-pulse', degraded: 'bg-red-500', idle: 'bg-slate-400' };
+
+function LiveBadge() {
+  const { status, head, lastEvent, ready } = useLiveEvents();
+  const label = LIVE_LABEL[status] || status;
+  const title = status === 'live'
+    ? `Live audit stream connected. Head sequence ${head}${lastEvent ? `; latest ${lastEvent.event_type}` : ''}.`
+    : status === 'idle' ? 'Live stream starts when you sign in.' : `Live stream ${label.toLowerCase()}${ready?.note ? ` — ${ready.note}` : ''}.`;
+  return (
+    <span title={title} className={`chip hidden sm:inline-flex ${LIVE_TONE[status] || LIVE_TONE.idle}`}>
+      <Radio size={12} className={status === 'live' ? 'animate-pulse' : ''} />
+      <span className={`h-1.5 w-1.5 rounded-full ${LIVE_DOT[status] || LIVE_DOT.idle}`} />
+      {label}
+    </span>
+  );
+}
 const pillCls = ({ isActive }) => `px-4 py-2 rounded-full transition-colors duration-state-change ${isActive ? 'bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'}`;
 const railCls = ({ isActive }) => `w-9 h-9 rounded-full flex items-center justify-center transition-colors ${isActive ? 'bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container'}`;
 
@@ -42,9 +71,15 @@ export default function Shell() {
     }).catch(() => {});
   }, []);
   useEffect(() => { loadInbox(); const t = setInterval(loadInbox, 20000); return () => clearInterval(t); }, [loadInbox, location.pathname]);
+  useLiveRefresh(loadInbox);
 
-  const rail = user?.role === 'admin' ? [...RAIL.slice(0, RAIL.length - 1), [UserCog, '/app/users', 'Users & roles'], RAIL[RAIL.length - 1]] : RAIL;
-  const mobilePills = [...PILLS, ['Tests', '/app/tests'], ['Tools', '/app/tools'], ['Reports', '/app/reports'], ['Settings', '/app/settings'], ...(user?.role === 'admin' ? [['Users', '/app/users']] : []), ['Help', '/app/help']];
+  const isEvaluator = user?.role === 'evaluator';
+  let rail = [...RAIL];
+  if (isEvaluator) rail = [...rail.slice(0, 1), [FlaskIcon, '/app/evaluator', 'Evaluator workspace'], ...rail.slice(1)];
+  if (user?.role === 'admin' || user?.role === 'platform_admin') rail = [...rail.slice(0, rail.length - 1), [UserCog, '/app/users', 'Users & roles'], rail[rail.length - 1]];
+  const mobilePills = isEvaluator
+    ? [['Evaluator', '/app/evaluator'], ['Approvals', '/app/approvals'], ['Audit', '/app/audit'], ['Settings', '/app/settings'], ['Help', '/app/help']]
+    : [...PILLS, ['Workspace', '/app/workspace'], ['Agents', '/app/agents'], ['Tests', '/app/tests'], ['Tools', '/app/tools'], ['Integrations', '/app/integrations'], ['Connect', '/app/connectors'], ['Reports', '/app/reports'], ['Settings', '/app/settings'], ...(['admin', 'platform_admin'].includes(user?.role) ? [['Users', '/app/users']] : []), ['Help', '/app/help']];
   const closeMenus = () => { setOpen(false); setNotif(false); };
 
   return (
@@ -63,6 +98,8 @@ export default function Shell() {
                 onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { nav(`/app/gateway?q=${encodeURIComponent(q.trim())}`); closeMenus(); } }} />
             </label>
           </div>
+
+          <LiveBadge />
 
           <button aria-label="Toggle light and dark mode" onClick={() => setDark(!dark)} className="w-9 h-9 rounded-full border border-light-outline-variant dark:border-dark-outline-variant flex items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container">
             {dark ? <Sun size={17} /> : <Moon size={17} />}

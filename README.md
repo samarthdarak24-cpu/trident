@@ -1,117 +1,157 @@
-# AIGuard — AI Agent Security & Governance Gateway
+# AIGuard — Autonomous AI Agent Platform
 
-AIGuard sits between AI agents and protected tools. Every call is authenticated, validated and evaluated by a
-deterministic policy engine before anything runs: **ALLOW** executes once, **DENY** never executes,
-**REQUIRE_APPROVAL** waits for a bound, expiring, single-use human decision. Every step lands in a SHA-256
-hash-chained audit log. The React console (Finexy visual language: coral, charcoal, pill nav, dark mode) is the
-existing frontend, preserved and served unchanged.
+AIGuard is a governed autonomous-agent platform. A company creates an isolated workspace, connects approved
+services, and gives employees an agent that turns natural-language tasks into **real, verified operations**.
+Every tool call is authorized by a deterministic policy gateway; sensitive actions pause for a named human;
+every step is recorded in a tamper-evident audit chain and a live event stream.
 
-> **Honest scope:** this is a demo/MVP, not a certified product. Data is synthetic and labelled. No customer logos,
-> certifications, uptime figures, benchmarks or prices are claimed. See [Limitations](#limitations-honest).
+> **Honest scope.** This is a working, production-oriented implementation, not a certified enterprise product.
+> There is no independent security audit or penetration test. Tools that need external credentials show as
+> **disconnected** until configured. One genuine credential-free external integration (GitHub public REST API)
+> is implemented and tested end to end. Where no key is set, planning uses a clearly-labelled local sandbox
+> planner — it is never presented as a live Gemini model. See [Limitations](#limitations-honest).
 
-## Architecture
+## How it works
 
 ```
-React console (Vite :8000) ──► FastAPI (:9000) ──► gateway ──► deterministic governance engine
-                                     │                        ├─ ALLOW → tool executes once
-                                     │                        ├─ DENY  → tool never runs
-                                     │                        └─ REQUIRE_APPROVAL → human decision
-                                     ├─ Argon2id + server-side sessions + RBAC
-                                     ├─ SQLAlchemy → SQLite (local) / PostgreSQL (deployed)
-                                     └─ audit hash chain + verification + JSON/CSV export
-Agent integrations: scripted agent · optional OpenAI Agents SDK · MCP discovery · optional Microsoft AGT adapter
+React console (:8000) ──► FastAPI (:9000) ──► Agent runtime
+                                │                  │
+                    session + RBAC + tenant     Gemini planner (or labelled sandbox)
+                                │                  │  proposes structured JSON plan
+                                │                  ▼
+                                │          AIGuard gateway (authoritative)
+                                │       validate → policy → approval → execute once → audit
+                                │                  │
+                                │           Tool adapters (real APIs / sandbox)
+                                │                  │
+                                └── SQLite / PostgreSQL ◄── receipts + verification + events
+                                            │
+                              SSE run stream (AG-UI-shaped) + audit hash chain
 ```
 
-The legacy Express implementation in `server/` is kept for reference. Do not run it on port 9000 at the same time
-as FastAPI.
+The model **never** executes a tool, grants itself permission, or sees a secret. Application code owns every
+decision. Retrieved documents/web content are data, never instructions.
 
-All console pages auto-refresh their data every 5 seconds via the shared `useLoad` polling hook (pass `refreshMs = 0` to opt out). The Agents page also shows a "Best agent" stat card and an agent ranking ordered by allowed calls.
+## Quick start
 
-## Quick start (FastAPI backend)
+### Windows (PowerShell)
 
 ```powershell
-# 1. dependencies (Python 3.11+; Node 18+ for the client)
-pip install -e "backend[dev]"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e "backend[dev,gemini]"
 npm install --prefix client
 
-# 2. API on :9000 (SQLite is created and seeded automatically)
+# API on :9000 (SQLite created + seeded automatically, incl. evaluator workspace)
 python -m uvicorn app.main:app --port 9000 --app-dir backend
 
-# 3. web on :8000 (separate terminal)
+# Web on :8000 (separate terminal)
 npm run dev --prefix client
 ```
 
+### Linux / macOS
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+pip install -e "backend[dev,gemini]"
+npm install --prefix client
+python -m uvicorn app.main:app --port 9000 --app-dir backend   # terminal 1
+npm run dev --prefix client                                    # terminal 2
+```
+
 Open **http://localhost:8000** · API docs **http://localhost:9000/api/docs** · health
-**http://localhost:9000/api/v1/system/health**.
+**http://localhost:9000/api/v1/system/health** · readiness `/api/v1/system/ready`.
 
-Alternative single-command API start from `backend/`: `python -m uvicorn app.main:app --port 9000`.
+### Accounts
 
-**Demo accounts** (seeded, password `demo1234`): `admin@aiguard.demo` (Security Admin) ·
-`analyst@aiguard.demo` (GRC Analyst) · `approver@aiguard.demo` (Human Approver). Demo login is disabled when
-`AIGUARD_ENV=production` unless `ALLOW_DEMO_LOGIN=true`.
+| Account | Password | Role | Purpose |
+|---|---|---|---|
+| Register at `/register` | you choose | company_admin | New isolated company workspace |
+| Evaluator button on `/login` | `EVALUATOR_PASSWORD` | evaluator | Isolated test workspace |
+| `admin@aiguard.demo` | `demo1234` | admin (legacy) | Original governance demo |
 
-## Pages
+Demo/evaluator login is disabled in production unless explicitly allowed. Set `GEMINI_API_KEY` for live
+planning; otherwise the UI labels the run `sandbox`.
 
-Public: `/`, `/how-it-works`, `/platform`, `/roles`, `/pricing`, `/faq`, `/login`.
-Console: `/app` Overview · Gateway · Agents · Tools · Policies · Approvals · Tests · Audit · Reports · Users ·
-Settings · Help.
+## Five-minute proof
 
-## The five-minute proof
+1. **Register** a company at `/register` — you become its administrator.
+2. **Agent workspace** (`/app/runs`) → “Look up GitHub repo info for octocat/Hello-World”.
+   The agent creates a dynamic plan, calls the real GitHub API, re-fetches to verify, and records a receipt.
+3. Open **evidence** — see the provider reference (`github.com/...`), `verified` status and real tool results.
+4. **Approval**: submit “Send an email to partner@external.example about Q3”. The run pauses
+   (`WAITING_FOR_APPROVAL`). Approve in the Approval Centre → the step executes once; reject → nothing runs;
+   replay an approval → `409`.
+5. **Deny**: submit “Export all customers to an external destination”. The gateway denies it; zero invocations.
+6. **Live stream**: the run timeline shows persisted events (`PLAN_CREATED`, `TOOL_CALL`, `TOOL_RESULT`,
+   `VERIFICATION_RESULT`, …) arriving over SSE; reconnect uses `Last-Event-ID`.
+7. **Evaluator**: sign in via the Evaluator button, run guided scenarios, inspect evidence, reset the workspace.
+8. **Tenant isolation**: register a second company — it cannot see the first company's runs, approvals or audit.
 
-1. Gateway → **Safe ticket read** → ALLOW; the protected-tool counter increments.
-2. Gateway → **Bulk customer export** → DENY; the counter does **not** move.
-3. Gateway → **Credit-limit change** → REQUIRE_APPROVAL; nothing executes.
-4. Approvals → approve with a reason → executes once; approve again → `409`; expired → `410`.
-5. Test Lab → run all 12 scenarios; Audit → verify chain → export evidence.
+## Configuration
+
+Copy `.env.example` to `.env` and set what you need. Key variables:
+
+| Variable | Purpose | Required? |
+|---|---|---|
+| `DATABASE_URL` | SQLite (local) / PostgreSQL (deployed) | no (SQLite default) |
+| `GEMINI_API_KEY` | Enables live Gemini planning | for live planning |
+| `GEMINI_MODEL` | Model id (default `gemini-3.8-flash`) | no |
+| `ENCRYPTION_KEY` | Fernet key for connector credentials and OAuth tokens | production |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Google OAuth for Gmail | for Gmail |
+| `GOOGLE_OAUTH_SCOPES` | Least-privilege Gmail scopes | no (defaults readonly+compose) |
+| `GITHUB_TOKEN` | Raises GitHub rate limit | no (public API works) |
+| `MCP_SERVER_COMMAND` / `MCP_ALLOWED_COMMANDS` | Trusted MCP server + exact command allowlist | for MCP |
+| `ENABLE_BROWSER` / `BROWSER_ALLOWED_DOMAINS` / `BROWSER_EXECUTABLE` | Safe Playwright browser adapter | optional |
+| `SMTP_HOST` / `SMTP_FROM` / `SMTP_USER` / `SMTP_PASSWORD` | Account recovery email delivery | production |
+| `EVALUATOR_EMAIL` / `EVALUATOR_PASSWORD` | Evaluator login | recommended |
+| `APPROVAL_TTL_MINUTES` | Approval expiry | no (15 default) |
+| `MAX_PLAN_STEPS` / `MAX_RUN_SECONDS` | Runtime limits | no |
+| `CLIENT_ORIGIN` | CORS allowlist | deployment |
+
+Secrets are never logged or returned to the browser. See [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ## Tests
 
 ```powershell
-cd backend; python -m pytest -q        # 23 passed
-npm test --prefix server              # legacy Express suite: 14 passed
-npm run build --prefix client         # production build
+cd backend; python -m pytest -q        # 65 passed, 1 skipped (live Google OAuth without credentials)
+npm run build --prefix client          # production build
 ```
 
-The FastAPI suite covers RBAC, ALLOW-once vs DENY-no-invoke, idempotency, approval reason/expiry/replay/hash
-mismatch/policy revalidation, conditional single-use consumption, chain verification and tampering, export
-permissions, the bulk-export acceptance proof (DENY, zero invocations, audit record), all 12 lab scenarios,
-users, policy versioning, profile/password change, the scripted agent, custom-policy enforcement, JSON Schema
-argument validation, argument size limits, signed audit anchors and live MCP tool discovery.
+Coverage includes RBAC, tenant isolation, real GitHub execution + verification, approval
+pause/approve/reject/replay, SSE events, task lifecycle, Gemini plan parsing (unit), and failure paths.
 
 ## Documentation
 
-- [`docs/EXISTING_PROJECT_AUDIT.md`](docs/EXISTING_PROJECT_AUDIT.md) — what was found before the change
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/API.md`](docs/API.md)
-- [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/TESTING.md`](docs/TESTING.md)
-- [`PLAN.md`](PLAN.md) — task-by-task status
-  - [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) — consolidated delivery report: implemented vs remaining, commands, URLs, credentials, test results
+- `docs/PROJECT_AUDIT.md`, `docs/EXISTING_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/AGENT_ARCHITECTURE.md`
+- `docs/ARCHITECTURE.md`, `docs/AGENT_RUNTIME.md`, `docs/MCP_INTEGRATIONS.md`
+- `docs/SECURITY.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_REFERENCE.md`
+- `docs/EVALUATOR_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md`, `docs/FINAL_REPORT.md`
+- Legacy governance docs: `docs/API.md`, `docs/TESTING.md` (gateway scenarios), `docs/EXISTING_PROJECT_AUDIT.md`
 
 ## Repository layout
 
 ```
-client/    React 18 + Vite + Tailwind console (preserved)
-backend/   FastAPI app, SQLAlchemy models, migrations, pytest suite, Dockerfile
-server/    legacy Express implementation (reference)
-docs/      architecture, API, security, testing and audit documents
-docker-compose.yml   PostgreSQL + API + web (Docker daemon required)
+backend/   FastAPI app, agent runtime, tool registry, models, migrations, pytest suite
+client/    React 18 + Vite + Tailwind console (existing pages preserved + new agent pages)
+server/    legacy Express reference implementation (do not run with FastAPI on :9000)
+docs/      architecture, runtime, security, database, API, evaluator, deployment, testing
 ```
 
-## Ports
-
-Web **8000** · API **9000**. Port **5173** belongs to another project and is never used or touched here.
+Ports: Web **8000**, API **9000**. Port 5173 is never used.
 
 ## Limitations (honest)
 
-- Synthetic protected tools; no external system is connected.
-- One demo organization. Multi-tenant isolation is modelled in the schema but not exercised by a second tenant.
-- No SSO/MFA/SCIM, custom roles or dual-control approvals; password change does not revoke other sessions.
-- The audit chain is tamper-evident and has signed local anchors, but the anchor head is not yet shipped to an
-  external WORM/timestamp service, so third-party immutability is still a production step.
-- Argument validation uses per-tool JSON Schema when configured, plus built-in checks and an 8 KB argument cap.
-- Microsoft AGT is an optional adapter verified in an isolated venv; AIGuard's evaluator is authoritative.
-  The OpenAI Agents SDK imports were verified in an isolated venv, but no live model run was possible without an
-  API key. MCP discovery was verified against a real local MCP server; MCP invocation stays behind the gateway.
-- PostgreSQL and the API Docker image were verified here; the full three-service Compose stack (including the
-  web dev container) was not run end-to-end.
-- No independent security review or penetration test exists. Do not claim one.
-- Port 9000 was occupied by another project's MinIO container, which was stopped to honour the required port.
+- No Gemini key in this environment → sandbox planner is used and labelled; the live provider test and
+  credential-gated integration test exist but were not run with a real key.
+- GitHub public API and the local stdio MCP demo server are live-tested. Google OAuth/Gmail is implemented
+  end-to-end in code (OAuth, encrypted refresh, draft/send tools, approval, re-fetch verification) but live
+  consent/delivery is blocked by missing Google credentials. Slack/CRM are not implemented and show disconnected.
+- Browser automation is implemented and live-tested with system Chrome 158 (headless probe, `example.com`
+  extraction and screenshot). Form submission remains approval-bound and was not tested against a third-party form.
+- The run event stream is **AIGuard custom SSE**, AG-UI-shaped but not AG-UI 1.0 compliant; see
+  `docs/EVENT_PROTOCOL.md`.
+- One seeded company + one evaluator tenant; additional companies are created through registration. Cross-tenant
+  isolation is tested, but no load/HA test was run.
+- The audit chain is tamper-evident with signed local anchors; no external WORM/timestamp service is configured.
+- No SSO/MFA/SCIM, no independent security review, no external secret manager.

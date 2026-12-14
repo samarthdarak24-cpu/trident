@@ -49,7 +49,7 @@ AIGuard deterministic evaluator is authoritative.
 | 31 | Security test lab: 12 scenarios, persisted runs/results, acceptance proof (DENY + zero invocation + audit) | done |
 | 32 | Agent integrations: scripted agent (always available), MCP discovery adapter, optional OpenAI Agents SDK adapter | done |
 | 33 | Frontend integration: FastAPI replaced Express on `:9000`; headless checks of public/console pages passed | done |
-| 34 | Pytest suite (18 tests) | done — 18/18 pass |
+| 34 | Pytest suite (18 tests) | done — 28/28 pass after the LangGraph additions |
 | 35 | Dockerfile, docker-compose (PostgreSQL), GitHub Actions CI | done (Compose not runnable here: Docker daemon unavailable) |
 | 36 | Docs: ARCHITECTURE, API, SECURITY, TESTING, audit; README + PLAN | done |
 | 37 | Custom policy matchers/conditions compiled into the evaluator (DENY > REQUIRE_APPROVAL > ALLOW) + console form fields | done |
@@ -61,12 +61,23 @@ AIGuard deterministic evaluator is authoritative.
 | 43 | Load-test script; 200 requests at concurrency 20: 0 errors, 216 rps, p95 141 ms (local SQLite) | done |
 | 44 | OpenAI Agents SDK 0.27.0 imports + `output_type` verified in an isolated venv | done |
 
+## Phase 3 — governed open-source agent integration
+
+| # | Task | Status |
+|---|------|--------|
+| 45 | LangGraph (`langchain-ai/langgraph`) adapter: real `agent → tools → agent` ReAct graph, every tool wrapped in `run_gateway` on a fresh session, recursion cap, per-step trace | done |
+| 46 | Offline deterministic planner model (no API key) + optional live `ChatOpenAI` mode via `AIGUARD_LANGGRAPH_MODEL` | done — offline path verified |
+| 47 | `LangGraphBot` identity seeded with least-privilege grants; startup creation for existing databases; `GET /ai-agents` status and `POST /ai-agents/langgraph/run` (admin) | done |
+| 48 | Agents console: integration readiness cards, preset tasks, identity selector, governed-run trace with decision/policy/approval/audit links, live reload | done |
+| 49 | Tests: LangGraph ALLOW-once, DENY-no-invoke, REQUIRE_APPROVAL pause, multi-step mixed plan, RBAC, seeded identity | done — 28/28 pass |
+| 50 | Client production build after the UI changes | done — passes (bundle-size warning) |
+
 ## Remaining / not implemented
 
 - Third-party anchoring of the audit head (signed local anchors exist; shipping them to a WORM/timestamp service does not).
 - SSO (SAML/OIDC), SCIM, multi-tenant isolation exercised by a second tenant, custom roles, dual control / four-eyes approval.
 - Email/SMS notifications, edge rate limiting, HA and load testing beyond the single-machine script.
-- A live OpenAI Agents SDK run (no API key here) and MCP tool invocation through the gateway (discovery is verified).
+- A live OpenAI Agents SDK run (no API key here), the optional live LangGraph model path (offline deterministic path is tested) and MCP tool invocation through the gateway (discovery is verified).
 - Independent security review, penetration test and any certification claims. None exist.
 
 Demo accounts (synthetic only): `admin@aiguard.demo`, `analyst@aiguard.demo`, `approver@aiguard.demo` —

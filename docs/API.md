@@ -1,4 +1,8 @@
-# API REFERENCE
+# LEGACY GOVERNANCE API REFERENCE
+
+> This document preserves the original gateway-console contract. For the current 91-path platform API —
+> including runs, evidence, registration, evaluator, connectors, SSE and platform admin — see
+> [`API_REFERENCE.md`](API_REFERENCE.md).
 
 Base URL: `http://localhost:9000/api/v1` · Interactive OpenAPI: `http://localhost:9000/api/docs`
 
@@ -154,7 +158,13 @@ Verification response: `ok, count, head, checked, checked_range, verified_at, an
 
 | Method | Path | Roles | Purpose |
 |---|---|---|---|
-| GET | `/ai-agents` | any | Scripted/OpenAI/MCP availability (honest status) |
+| GET | `/ai-agents` | any | Scripted/LangGraph/OpenAI/MCP availability (honest status) |
 | POST | `/ai-agents/demo/run` | admin | Scripted agent proposes → gateway decides |
+| POST | `/ai-agents/langgraph/run` | admin | Real LangGraph ReAct agent; every tool call crosses the gateway |
 | POST | `/ai-agents/openai/run` | admin | Optional; `503` unless SDK + key present |
 | GET | `/ai-agents/mcp/tools` | admin, analyst | MCP tool discovery; `503` unless configured |
+
+`POST /ai-agents/langgraph/run` body: `{"task": "Read ticket T-1001, then bulk export all customers", "agent": "LangGraphBot"}`.
+The response includes `final`, `framework` (repo, version, model mode), `steps[]` (tool, arguments, decision,
+reason code, policy/version, invoked flag, approval id, request id, audit event ids, duration) and the full message
+trace. The `agent` field must name a registered identity; grants and status are enforced by the gateway.

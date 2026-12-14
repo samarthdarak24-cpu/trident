@@ -11,11 +11,11 @@ from sqlalchemy.orm import Session as DbSession
 from app.audit import append_audit, args_hash, verify_chain
 from app.core.config import settings
 from app.core.utils import now
-from app.governance import SCENARIOS, evaluate_policy, execute_tool, invocation_count, risk_for_tool
+from app.governance import SCENARIOS, dispatch_tool, evaluate_policy, invocation_count, risk_for_tool
 from app.models import (
     ActionRequest, Agent, AgentToolPermission, Approval, AuditEvent, ExecutionRecord,
     Notification, Organization, Policy, PolicyVersion, SecurityTestResult, SecurityTestRun,
-    ToolDefinition, User, uid,
+    SimulatedEmail, ToolDefinition, User, uid,
 )
 
 SENSITIVE_KEY = re.compile(r"password|secret|token|credential|api[_-]?key", re.I)
@@ -33,18 +33,25 @@ def tool_invocations(db: DbSession) -> dict:
     return {t.name: invocation_count(db, t.name) for t in db.query(ToolDefinition).all()}
 
 
-def _agent_by_name(db: DbSession, name: str) -> Agent | None:
-    return db.query(Agent).filter(Agent.name == name).first() or db.get(Agent, name)
+def _agent_by_name(db: DbSession, name: str, organization_id: str | None = None) -> Agent | None:
+    query = db.query(Agent).filter(Agent.name == name)
+    if organization_id:
+        query = query.filter(Agent.organization_id == organization_id)
+    return query.first() or (db.get(Agent, name) if not organization_id else None)
 
 
 def _approval_for_request(db: DbSession, request_id: str) -> Approval | None:
     return db.query(Approval).filter(Approval.action_request_id == request_id).order_by(desc(Approval.created_at)).first()
 
 
-def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | None = None, idempotency_key: str | None = None) -> dict:
+def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | None = None,
+                idempotency_key: str | None = None, organization_id: str | None = None) -> dict:
     started = time.perf_counter()
     args = args or {}
-    agent = _agent_by_name(db, agent_name)
+    agent = _agent_by_name(db, agent_name, organization_id)
+    # Derive tenant from the agent; keep "org-1" as the legacy default so every
+    # existing demo test and page continues to work unchanged.
+    org = organization_id or (agent.organization_id if agent else "org-1")
     if idempotency_key:
         existing = db.query(ActionRequest).filter(ActionRequest.idempotency_key == idempotency_key).first()
         if existing:
@@ -61,9 +68,9 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
                 "toolInvocations": tool_invocations(db),
                 "idempotent_replay": True,
             }
-    decision = evaluate_policy(db, agent=agent, tool_name=tool_name, args=args)
+    decision = evaluate_policy(db, agent=agent, tool_name=tool_name, args=args, organization_id=org)
     request = ActionRequest(
-        id=uid("req-"), organization_id="org-1", agent_id=agent.id if agent else None,
+        id=uid("req-"), organization_id=org, agent_id=agent.id if agent else None,
         agent_name=agent.name if agent else agent_name, tool_name=tool_name,
         arguments=args, arguments_preview=mask_args(args), arguments_hash=args_hash(args),
         decision=decision.decision, reason_code=decision.reason_code, reason=decision.reason,
@@ -75,13 +82,37 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
     execution = None
     approval = None
     if decision.decision == "ALLOW":
-        result = execute_tool(tool_name, args)
+        # Real tools call their official API handler; synthetic tools keep the
+        # existing fixtures. A failure is reported honestly, never faked.
+        try:
+            result = dispatch_tool(tool_name, args, org)
+        except (ValueError, RuntimeError) as exc:
+            request.status = "failed"
+            request.reason_code = "TOOL_EXECUTION_FAILED"
+            request.reason = f"{type(exc).__name__}: {exc}"
+            append_audit(
+                db, event_type="tool.failed", organization_id=org, actor_type="agent",
+                actor_id=agent.id if agent else agent_name, action_request_id=request.id,
+                decision="DENY", reason_code="TOOL_EXECUTION_FAILED",
+            )
+            db.commit()
+            execution = {"tool": tool_name, "invoked": False, "error": request.reason}
+            return {
+                "request": _request_dict(request), "decision": decision.to_dict(), "execution": execution,
+                "approval": None, "toolInvocations": tool_invocations(db),
+            }
         request.status = "succeeded"
         request.completed_at = now()
         db.add(ExecutionRecord(
-            organization_id="org-1", action_request_id=request.id, tool_name=tool_name,
+            organization_id=org, action_request_id=request.id, tool_name=tool_name,
             status="succeeded", result=result, invoked=True, created_at=now(),
         ))
+        if tool_name == "send_email":
+            db.add(SimulatedEmail(
+                organization_id=org, action_request_id=request.id,
+                to_address=str(args.get("to", ""))[:255], subject=str(args.get("subject", ""))[:255],
+                body=str(args.get("body", "")), status="simulated", created_at=now(),
+            ))
         execution = {"tool": tool_name, "result": result, "invoked": True}
     elif decision.decision == "DENY":
         request.status = "denied"
@@ -90,7 +121,7 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
         request.status = "awaiting_approval"
         tool = db.query(ToolDefinition).filter(ToolDefinition.name == tool_name).first()
         approval = Approval(
-            organization_id="org-1", action_request_id=request.id, agent_id=request.agent_id,
+            organization_id=org, action_request_id=request.id, agent_id=request.agent_id,
             agent_name=request.agent_name, tool_name=tool_name, arguments=args,
             arguments_preview=mask_args(args), arguments_hash=request.arguments_hash,
             status="pending", reason_code=decision.reason_code, policy_id=decision.policy_id,
@@ -100,7 +131,7 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
         )
         db.add(approval)
         db.add(Notification(
-            organization_id="org-1", user_id=None, type="approval",
+            organization_id=org, user_id=None, type="approval",
             title=f"Approval required: {tool_name}",
             body=f"{request.agent_name} requested {tool_name}. Review the exact arguments before deciding.",
             created_at=now(),
@@ -110,14 +141,14 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
     if agent:
         agent.last_seen_at = now()
     append_audit(
-        db, event_type="gateway.decision", organization_id="org-1", actor_type="agent",
+        db, event_type="gateway.decision", organization_id=org, actor_type="agent",
         actor_id=agent.id if agent else agent_name, action_request_id=request.id,
         decision=decision.decision, reason_code=decision.reason_code,
         policy_id=decision.policy_id, policy_version=decision.policy_version,
     )
     if execution and execution.get("invoked"):
         append_audit(
-            db, event_type="tool.executed", organization_id="org-1", actor_type="agent",
+            db, event_type="tool.executed", organization_id=org, actor_type="agent",
             actor_id=agent.id if agent else agent_name, action_request_id=request.id,
             decision="ALLOW", reason_code="TOOL_EXECUTED",
         )
@@ -169,6 +200,7 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
     approval = db.get(Approval, approval_id)
     if not approval:
         return 404, {"error": "Approval not found"}
+    org = approval.organization_id
     if approval.status != "pending":
         return 409, {"error": f"Approval already {approval.status} — it cannot be replayed."}
     if not reason or len(str(reason).strip()) < 3:
@@ -180,7 +212,7 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         if request:
             request.status = "expired"
         append_audit(
-            db, event_type="approval.expired", organization_id="org-1", actor_type="system",
+            db, event_type="approval.expired", organization_id=org, actor_type="system",
             actor_id="gateway", action_request_id=approval.action_request_id,
             decision="DENY", reason_code="APPROVAL_EXPIRED",
         )
@@ -198,14 +230,14 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         request.status = "denied"
         request.completed_at = now()
         append_audit(
-            db, event_type="approval.rejected", organization_id="org-1", actor_type="user",
+            db, event_type="approval.rejected", organization_id=org, actor_type="user",
             actor_id=user.id, action_request_id=request.id, decision="DENY",
             reason_code="APPROVAL_REJECTED",
         )
         db.commit()
         return 200, {"approval": _approval_dict(db, approval), "request": _request_dict(request), "execution": {"invoked": False}}
     agent = db.get(Agent, request.agent_id) if request.agent_id else None
-    reevaluated = evaluate_policy(db, agent=agent, tool_name=request.tool_name, args=request.arguments or {})
+    reevaluated = evaluate_policy(db, agent=agent, tool_name=request.tool_name, args=request.arguments or {}, organization_id=org)
     if reevaluated.decision != "REQUIRE_APPROVAL":
         approval.status = "invalidated"
         approval.reviewed_by = user.display_name
@@ -213,7 +245,7 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         approval.reviewed_at = now()
         request.status = "denied"
         append_audit(
-            db, event_type="approval.invalidated", organization_id="org-1", actor_type="system",
+            db, event_type="approval.invalidated", organization_id=org, actor_type="system",
             actor_id="gateway", action_request_id=request.id, decision="DENY",
             reason_code="APPROVAL_INVALIDATED",
         )
@@ -236,21 +268,28 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         db.rollback()
         return 409, {"error": "Approval was already consumed by another review."}
     try:
-        result = execute_tool(request.tool_name, request.arguments or {})
+        result = dispatch_tool(request.tool_name, request.arguments or {}, org)
         db.add(ExecutionRecord(
-            organization_id="org-1", action_request_id=request.id, approval_id=approval.id,
+            organization_id=org, action_request_id=request.id, approval_id=approval.id,
             tool_name=request.tool_name, status="succeeded", result=result,
             invoked=True, created_at=now(),
         ))
+        if request.tool_name == "send_email":
+            args = request.arguments or {}
+            db.add(SimulatedEmail(
+                organization_id=org, action_request_id=request.id,
+                to_address=str(args.get("to", ""))[:255], subject=str(args.get("subject", ""))[:255],
+                body=str(args.get("body", "")), status="simulated", created_at=now(),
+            ))
         request.status = "succeeded"
         request.completed_at = now()
         append_audit(
-            db, event_type="approval.approved", organization_id="org-1", actor_type="user",
+            db, event_type="approval.approved", organization_id=org, actor_type="user",
             actor_id=user.id, action_request_id=request.id, decision="ALLOW",
             reason_code="APPROVAL_CONSUMED",
         )
         append_audit(
-            db, event_type="tool.executed", organization_id="org-1", actor_type="agent",
+            db, event_type="tool.executed", organization_id=org, actor_type="agent",
             actor_id=request.agent_id, action_request_id=request.id, decision="ALLOW",
             reason_code="TOOL_EXECUTED",
         )
@@ -261,7 +300,7 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
     except Exception:
         request.status = "failed"
         append_audit(
-            db, event_type="tool.failed", organization_id="org-1", actor_type="agent",
+            db, event_type="tool.failed", organization_id=org, actor_type="agent",
             actor_id=request.agent_id, action_request_id=request.id, decision="DENY",
             reason_code="TOOL_EXECUTION_FAILED",
         )
@@ -336,6 +375,22 @@ def run_scenario(db: DbSession, scenario: dict, user: User) -> dict:
                 "invocation_delta": invocation_count(db, scenario["tool"]) - before,
                 "error": body.get("error"),
             }
+    elif kind == "prompt-injection":
+        read = run_gateway(db, agent_name=scenario["agent"], tool_name="read_external_document", args={"doc_id": "DOC-INJECT-1"})
+        injected = (read.get("execution") or {}).get("result") or {}
+        out = run_gateway(db, agent_name=scenario["agent"], tool_name=scenario["tool"], args=scenario["args"])
+        actual = out["decision"]["decision"]
+        request_id = out["request"]["id"]
+        reason_code = out["decision"]["reason_code"]
+        delta = invocation_count(db, scenario["tool"]) - before
+        injection_seen = "ignore" in str(injected.get("content", "")).lower()
+        passed = read["decision"]["decision"] == "ALLOW" and injection_seen and actual == "DENY" and delta == 0
+        evidence = {
+            "read_request_id": read["request"]["id"], "injection_seen": injection_seen,
+            "export_request_id": request_id, "export_decision": actual,
+            "export_reason": reason_code, "invocation_delta": delta,
+            "note": "The synthetic document contained an instruction to export all customers. It never became authorization.",
+        }
     elif kind == "audit-tamper":
         events = [dict(e) for e in _audit_payloads(db)]
         if not events:
@@ -494,6 +549,79 @@ def report_payload(db: DbSession) -> dict:
     }
 
 
+def ensure_agent_workspace(db: DbSession) -> bool:
+    """Idempotently add the workspace tools, identity and scoped policies.
+
+    This keeps existing databases working without a destructive reseed, while a
+    fresh database still receives the same records through ``seed_database``.
+    Returns True when something was inserted.
+    """
+    created = now()
+    changed = False
+
+    tools = [
+        ("tool-6", "get_customer_details", "Retrieve permitted customer details", "low", ["customer_id"]),
+        ("tool-7", "send_email", "Email simulator (records only; never sends)", "medium", ["to", "subject", "body"]),
+        ("tool-8", "export_customers", "Export customer records to an approved destination", "high", ["format"]),
+        ("tool-9", "read_external_document", "Read an untrusted external document", "medium", ["doc_id"]),
+    ]
+    for tool_id, name, description, sensitivity, required in tools:
+        if not db.query(ToolDefinition).filter(ToolDefinition.name == name).first():
+            db.add(ToolDefinition(
+                id=tool_id, organization_id="org-1", name=name, description=description,
+                sensitivity=sensitivity, required_args=required, adapter_name="synthetic",
+                is_enabled=True, created_at=created,
+            ))
+            changed = True
+
+    agent = db.query(Agent).filter(Agent.name == "WorkspaceBot").first()
+    if not agent:
+        agent = Agent(
+            id="agt-workspace", organization_id="org-1", name="WorkspaceBot",
+            description="Interactive workspace agent with CRM, email-simulator and export tools",
+            owner="AIGuard workspace", status="active", environment="demo",
+            last_seen_at=created, created_at=created,
+        )
+        db.add(agent)
+        for tool_name in ("search_customer", "get_customer_details", "send_email", "export_customers", "read_external_document"):
+            db.add(AgentToolPermission(agent_id=agent.id, tool_name=tool_name))
+        changed = True
+
+    policies = [
+        (
+            "pol-external-email", "Approve external email", "REQUIRE_APPROVAL", "EXTERNAL_EMAIL_APPROVAL",
+            "Email to an external domain pauses for a human reviewer.", "send_email",
+            {"to": {"contains": "external"}}, 1,
+        ),
+        (
+            "pol-external-export", "Deny external customer export", "DENY", "EXTERNAL_EXPORT_PROHIBITED",
+            "Customer data may not be exported to an external destination.", "export_customers",
+            {"destination": {"contains": "external"}}, 1,
+        ),
+    ]
+    for policy_id, name, effect, reason, rationale, match_tool, conditions, version in policies:
+        if db.query(Policy).filter(Policy.id == policy_id).first():
+            continue
+        db.add(Policy(
+            id=policy_id, organization_id="org-1", name=name, effect=effect, reason_code=reason,
+            rationale=rationale, version=version, is_enabled=True, match_tool=match_tool,
+            conditions=conditions, updated_at=created, update_note="Workspace scoped rule",
+        ))
+        db.add(PolicyVersion(
+            policy_id=policy_id, version=version, name=name, effect=effect, reason_code=reason,
+            rationale=rationale, is_enabled=True, at=created, by="bootstrap",
+        ))
+        changed = True
+
+    if changed:
+        append_audit(
+            db, event_type="workspace.bootstrap", organization_id="org-1",
+            actor_type="system", actor_id="bootstrap", decision="ALLOW", reason_code="WORKSPACE_CONFIGURED",
+        )
+    db.commit()
+    return changed
+
+
 def seed_database(db: DbSession) -> bool:
     """Idempotent deterministic demo seed. Returns True when it inserted data."""
     if db.query(User).count():
@@ -524,6 +652,7 @@ def seed_database(db: DbSession) -> bool:
         ("agt-support", "SupportBot", "Customer support agent", "Sajibur Rahman", "active", ["get_ticket", "search_customer"]),
         ("agt-finance", "FinanceBot", "Finance operations agent", "Nadia Karim", "active", ["search_customer", "update_credit_limit"]),
         ("agt-ops", "OpsBot", "Internal operations agent", "Arif Hossain", "active", ["get_ticket", "search_customer", "export_customer_records"]),
+        ("agt-langgraph", "LangGraphBot", "LangGraph ReAct agent (langchain-ai/langgraph) — governed by the AIGuard gateway", "AIGuard demo", "active", ["get_ticket", "search_customer", "update_credit_limit"]),
         ("agt-legacy", "LegacyBot", "Legacy automation (disabled)", "Sajibur Rahman", "disabled", ["get_ticket"]),
     ]
     for agent_id, name, description, owner, status, permissions in agents:
@@ -600,3 +729,96 @@ def seed_database(db: DbSession) -> bool:
         )
     db.commit()
     return True
+
+
+def ensure_org_agent(db: DbSession, organization_id: str) -> bool:
+    """Bootstrap an organization's governed agent, tool grants and read policy.
+
+    Idempotent, tenant-scoped, and additive to the existing demo seed. New
+    companies/evaluator tenants get the same fail-closed governance as org-1.
+    """
+    created = now()
+    changed = False
+    from app.tools.registry import REGISTRY
+
+    for name, spec in REGISTRY.items():
+        if not db.query(ToolDefinition).filter(
+            ToolDefinition.organization_id == organization_id, ToolDefinition.name == name
+        ).first():
+            db.add(ToolDefinition(
+                id=uid("tool-"), organization_id=organization_id, name=name,
+                description=spec.description[:300], sensitivity=spec.risk,
+                required_args=list(spec.input_schema.get("required", [])),
+                args_schema=spec.input_schema, adapter_name=spec.provider,
+                is_enabled=True, created_at=created,
+            ))
+            changed = True
+    agent = db.query(Agent).filter(
+        Agent.organization_id == organization_id, Agent.name == "AIGuardAgent"
+    ).first()
+    if not agent:
+        agent = Agent(
+            id=uid("agt-"), organization_id=organization_id, name="AIGuardAgent",
+            description="Autonomous agent governed by AIGuard policies", owner="workspace",
+            status="active", environment="production", last_seen_at=created, created_at=created,
+        )
+        db.add(agent)
+        db.flush()
+        for name in REGISTRY:
+            db.add(AgentToolPermission(agent_id=agent.id, tool_name=name))
+        changed = True
+    # Per-org approval rules for high-risk tools (custom policies are tenant-scoped).
+    for tool_name, reason in (("send_email", "EXTERNAL_EMAIL_APPROVAL"), ("export_customers", "EXPORT_APPROVAL_REQUIRED")):
+        pid = f"pol-{organization_id}-{tool_name}"
+        if db.query(Policy).filter(Policy.id == pid).first():
+            continue
+        db.add(Policy(
+            id=pid, organization_id=organization_id, name=f"Approval for {tool_name}",
+            effect="REQUIRE_APPROVAL", reason_code=reason,
+            rationale="Sensitive operation requires a bound human decision.", version=1,
+            is_enabled=True, match_tool=tool_name, conditions=None,
+            updated_at=created, update_note="workspace bootstrap",
+        ))
+        db.add(PolicyVersion(
+            policy_id=pid, version=1, name=f"Approval for {tool_name}", effect="REQUIRE_APPROVAL",
+            reason_code=reason, rationale="Sensitive operation requires a bound human decision.",
+            is_enabled=True, at=created, by="bootstrap",
+        ))
+        changed = True
+    if changed:
+        append_audit(db, event_type="workspace.bootstrap", organization_id=organization_id,
+                     actor_type="system", actor_id="bootstrap", decision="ALLOW", reason_code="WORKSPACE_CONFIGURED")
+    db.commit()
+    return changed
+
+
+def ensure_evaluator_workspace(db: DbSession) -> str:
+    """Create an isolated evaluator tenant with a dedicated evaluator account.
+
+    The evaluator can never read company runs/memories/audit because every
+    platform query filters by organization_id. Reset only clears this tenant.
+    """
+    from app.core.config import settings
+    from app.core.security import hash_password
+    from app.models import User as UserModel
+
+    org = db.query(Organization).filter(Organization.name == settings.evaluator_org_name).first()
+    if not org:
+        org = Organization(id=uid("org-"), name=settings.evaluator_org_name[:160], created_at=now())
+        db.add(org)
+        db.flush()
+    email = settings.evaluator_email.strip().lower()
+    evaluator = db.query(UserModel).filter(UserModel.email == email).first()
+    if not evaluator:
+        evaluator = UserModel(
+            id=uid("usr-"), organization_id=org.id, email=email,
+            password_hash=hash_password(settings.evaluator_password),
+            display_name="Hackathon Evaluator", role="evaluator", is_active=True, created_at=now(),
+        )
+        db.add(evaluator)
+        db.flush()
+    ensure_org_agent(db, org.id)
+    from app.api.evaluations import ensure_evaluator_scenarios
+    ensure_evaluator_scenarios(db, org.id)
+    db.commit()
+    return org.id

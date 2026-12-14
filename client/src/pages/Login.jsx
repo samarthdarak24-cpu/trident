@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ShieldCheck, Lock, ArrowRight, Ban, Check, Hourglass, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, Lock, ArrowRight, Ban, Check, Hourglass, Eye, EyeOff, FlaskConical, UserPlus } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { Logo } from '../components/ui';
@@ -58,6 +58,12 @@ export default function Login() {
           {err && <motion.p initial={{opacity:0}} animate={{opacity:1}} className="chip bg-light-error-container text-light-on-error-container self-start !py-2 !px-3 max-w-full whitespace-normal">{err}</motion.p>}
           <button disabled={busy} className="inline-flex justify-center items-center gap-2 px-5 py-3.5 rounded-full bg-charcoal dark:bg-dark-secondary text-white dark:text-dark-on-secondary font-label hover:opacity-90 active:scale-[.98] transition disabled:opacity-60 w-full"><Lock size={16} />{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={16} /></button>
         </form>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 text-body-sm">
+          <button disabled={busy} onClick={() => go(() => api.evaluatorLogin())} className="chip inline-flex items-center gap-1.5 hover:border-light-primary"><FlaskConical size={13} /> Enter evaluator workspace</button>
+          <Link to="/register" className="chip inline-flex items-center gap-1.5 hover:border-light-primary"><UserPlus size={13} /> Register a company</Link>
+          <Link to="/forgot-password" className="text-light-on-surface-variant hover:text-light-primary hover:underline">Forgot password?</Link>
+        </div>
 
         <div className="flex items-center gap-3 text-body-sm text-light-on-surface-variant"><span className="flex-1 h-px bg-light-outline-variant" />one-click demo roles<span className="flex-1 h-px bg-light-outline-variant" /></div>
         <div className="flex flex-col gap-2.5">

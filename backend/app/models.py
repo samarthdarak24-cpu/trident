@@ -275,3 +275,41 @@ class Notification(Base):
     body: Mapped[str] = mapped_column(Text, default="")
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String(40))
+
+
+class SimulatedEmail(Base):
+    """Email-simulator outbox. Nothing is sent; this is the reviewable record."""
+    __tablename__ = "simulated_emails"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("eml-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    action_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    to_address: Mapped[str] = mapped_column(String(255))
+    subject: Mapped[str] = mapped_column(String(255), default="")
+    body: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(30), default="simulated")
+    created_at: Mapped[str] = mapped_column(String(40))
+
+
+class AgentThread(Base):
+    """A persisted agent-workspace conversation."""
+    __tablename__ = "agent_threads"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("thr-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    agent_name: Mapped[str] = mapped_column(String(80), default="WorkspaceBot")
+    title: Mapped[str] = mapped_column(String(160), default="New session")
+    created_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+    messages: Mapped[list[AgentThreadMessage]] = relationship(back_populates="thread", cascade="all, delete-orphan")
+
+
+class AgentThreadMessage(Base):
+    __tablename__ = "agent_thread_messages"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("msg-"))
+    thread_id: Mapped[str] = mapped_column(ForeignKey("agent_threads.id"), index=True)
+    role: Mapped[str] = mapped_column(String(20))  # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[list] = mapped_column(JSON, default=list)
+    model_mode: Mapped[str] = mapped_column(String(30), default="deterministic")
+    created_at: Mapped[str] = mapped_column(String(40))
+    thread: Mapped[AgentThread] = relationship(back_populates="messages")

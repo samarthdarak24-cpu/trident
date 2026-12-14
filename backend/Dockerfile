@@ -11,7 +11,8 @@ COPY app ./app
 COPY migrations ./migrations
 COPY alembic.ini ./
 
-RUN pip install --no-cache-dir .
+# Base deps + Gemini SDK (runtime falls back to labelled sandbox when no key is set).
+RUN pip install --no-cache-dir ".[gemini]"
 
 EXPOSE 9000
 

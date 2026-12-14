@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import settings
+from app.core.security import get_current_user
 from app.core.utils import now
 from app.database import get_db
 from app.governance import agt_adapter, evaluate_policy
@@ -55,3 +56,26 @@ def health(db: DbSession = Depends(get_db)):
         "integrations": {"agt": agt},
         "time": now(),
     }
+
+
+@router.get("/ready")
+def readiness(db: DbSession = Depends(get_db)):
+    """Readiness: can the service accept work? Checks DB and policy engine only."""
+    try:
+        db.execute(text("SELECT 1"))
+        agent = db.query(Agent).filter(Agent.status == "active").first()
+        probe = evaluate_policy(db, agent=agent, tool_name="__ready_probe__", args={})
+        ok = probe.decision == "DENY"
+    except Exception:
+        ok = False
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=200 if ok else 503, content={"ready": ok, "time": now()})
+
+
+@router.get("/metrics")
+def metrics(user=Depends(get_current_user), db: DbSession = Depends(get_db)):
+    """Platform metrics computed from persisted records, scoped to the caller's tenant."""
+    from app.observability import platform_metrics
+    from app.platform_security import is_platform_admin
+    org = None if is_platform_admin(user) else user.organization_id
+    return platform_metrics(db, organization_id=org)

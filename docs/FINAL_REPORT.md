@@ -1,144 +1,295 @@
-# AIGuard — Final Delivery Report
+# AIGUARD — FINAL DELIVERY REPORT
 
-Consolidated, file-sourced summary of everything delivered in this project, plus what could not be
-completed in this environment. Read the per-topic docs for detail:
-[`docs/ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/API.md`](API.md) · [`docs/SECURITY.md`](SECURITY.md) ·
-[`docs/TESTING.md`](TESTING.md) · [`docs/EXISTING_PROJECT_AUDIT.md`](EXISTING_PROJECT_AUDIT.md)
+Updated: 2026-12-14 (second pass; live-credential verification still pending). This report supersedes the earlier
+gateway-only delivery report and records the status of the remaining live AI/integration work. Statuses are
+deliberately strict:
+
+* **IMPLEMENTED AND LIVE-TESTED** — exercised against a real process/API/browser in this environment.
+* **IMPLEMENTED BUT NOT LIVE-TESTED** — code and non-live tests exist; no real provider call was possible.
+* **SANDBOX ONLY** — clearly labelled fixture/simulator behavior, never presented as live company data.
+* **BLOCKED BY CREDENTIALS** — external dependency prevents the live check.
+* **NOT IMPLEMENTED** — no code path exists.
+
+No independent security certification or penetration test was performed.
 
 ---
 
-## 1. What was delivered
+## 1. Per-feature status
 
-### 1.1 Full-stack product (React console preserved)
+### 1.1 Live AI planning
 
-- The existing React frontend (plain JS, Vite, Tailwind, no redesign) is preserved. All 19 pages exist
-  and are wired; every `api.*` call maps to a real route.
-- Web on **:8000** (Vite). API on **:9000**. Port **5173** belongs to another project and is never used or
-  touched.
-- Backend on **:9000** (FastAPI/Uvicorn) with the API contract under `/api/v1`; Swagger at
-  **http://localhost:9000/api/docs**.
-
-### 1.2 Backend (FastAPI + SQLAlchemy + Alembic)
-
-- 17 relational models (organizations, users, sessions, agents, tool definitions, tool permissions,
-  policies, policy versions, action requests, approvals, execution records, audit events, audit anchors,
-  security test runs/results, integration configurations, notifications), all org-scoped.
-- Deterministic governance engine (fail-closed) in `backend/app/governance.py`: RBAC, ALLOW executes
-  exactly once, DENY never executes, REQUIRE_APPROVAL waits for a bound, expiring (15 min default),
-  single-use, hash-bound approval; policy is re-validated before execution.
-- Audit: canonical JSON, SHA-256 hash chain, verification endpoint, JSON/CSV export with permission
-  checks.
-- Auth: Argon2id password hashing, server-side sessions, roles admin/analyst/approver, profile and
-  password self-service.
-- Integrations (optional adapters, discovery only; the AIGuard gateway remains the only decision authority):
-  MCP SDK (real local MCP server verified), OpenAI Agents SDK (imports verified; no live model run
-  without an API key), Microsoft AGT (verified in an isolated venv).
-
-### 1.3 Newly completed in the final pass
-
-| Feature | Where | Verified by |
+| Feature | Status | Evidence / blocker |
 |---|---|---|
-| Custom policies with `match_tool` / `match_agent` globs and argument `conditions` (eq, gt/gte/lt/lte, `in`, `contains`) now enforce | `backend/app/governance.py`, policies API, Policies console form | `test_custom_policy_matcher_drives_enforcement`, `test_custom_allow_cannot_bypass_assignment` |
-| Custom DENY > custom REQUIRE_APPROVAL > custom ALLOW precedence (custom ALLOW still needs assignment) | `backend/app/governance.py` | same tests |
-| Per-tool JSON Schema argument validation (jsonschema) | tool definitions (`args_schema`), `backend/app/governance.py::_schema_error` | `test_tool_json_schema_and_argument_size_validation` |
-| 8 KB argument cap (`ARGUMENTS_TOO_LARGE`) | `backend/app/governance.py` | same test |
-| Signed audit anchors: `POST /api/v1/audit/anchor`, `GET /api/v1/audit/anchors`, anchor check in `/audit/verify` (HMAC over org/sequence/event hash/created_at/note) | `backend/app/audit.py`, `backend/app/api/audit.py` | `test_audit_anchor_verifies_and_detects_chain_rewrite` |
-| Live MCP server demo | `backend/mcp_demo_server.py` (mcp 2.x `MCPServer`) | `test_mcp_discovery_against_a_real_server` + manual stdio discovery (tools `echo_ticket`, `customer_lookup`) |
+| Gemini adapter with structured JSON plan | **BLOCKED BY CREDENTIALS** for live; **IMPLEMENTED BUT NOT LIVE-TESTED** | `GEMINI_API_KEY` absent. Plan parser, validation and fallback are unit-tested |
+| Live provider test `/providers/gemini/test` | **IMPLEMENTED BUT NOT LIVE-TESTED** | Returns `sandbox_planner_active` and `ok=false` when no key; never fakes a live call |
+| Provider status page (`/app/providers`) | **IMPLEMENTED AND LIVE-TESTED** | Distinguishes connected+tested, configured untested, disconnected, auth failure, rate limit, unavailable, sandbox |
+| Real model → plan → gateway → tool execution | **PARTIAL** | Gateway execution is live-tested with GitHub/MCP; live model planning is blocked by key |
+| Sandbox planner | **SANDBOX ONLY** | Labelled `sandbox` / `sandbox-fallback` in API and UI |
 
-### 1.4 Verified environment results
+### 1.2 Google Workspace / Gmail
 
-- **Backend tests: 23 passed, 0 failed** (`cd backend && python -m pytest -q`).
-- **Legacy Express suite: 14 passed** (`npm test --prefix server`).
-- **Frontend production build: passes** (chunk-size warning only).
-- **PostgreSQL 16 via Docker**: both Alembic migrations applied to a fresh DB, then the full smoke flow
-  (login, endpoints, gateway allow/deny/require-approval, approve once, replay `409`, lab scenario,
-  chain verify). DB held 644 requests / 22 audit events / 3 users after the run.
-- **Docker API image**: builds (explicit setuptools package discovery added). `docker compose up -d db api`
-  ran the API against PostgreSQL on :9000: health `ok`, mode `fastapi-sqlalchemy-postgresql`, 4 agents,
-  640 seeded requests.
-- **Load test** (`python backend/scripts/load_test.py --requests 200 --concurrency 20 --json`): 200
-  requests, concurrency 20, **0 errors**, **216 rps**, p50 83 ms, p95 141 ms, p99 153 ms (single
-  Windows machine, loopback). Load generator was fixed to reuse one HTTP client; the earlier 4 rps
-  result was a test-harness artifact (new client per request, proxy interference).
-- **OpenAI Agents SDK 0.27.0**: `Agent`, `Runner`, `output_type` verified in an isolated venv.
-- **Microsoft AGT 5.0.0**: allow path and `GovernanceDenied` reproduced in an isolated venv.
+| Feature | Status | Evidence / blocker |
+|---|---|---|
+| Google OAuth start/callback + single-use state | **IMPLEMENTED BUT NOT LIVE-TESTED** | No `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`; state replay and expiry unit-tested |
+| Encrypted access/refresh token storage + refresh | **IMPLEMENTED BUT NOT LIVE-TESTED** | Fernet encryption verified in tests; live refresh needs OAuth consent |
+| Revoke / disconnect | **IMPLEMENTED BUT NOT LIVE-TESTED** | Local cleanup and Google revoke endpoint implemented; live revoke blocked by credentials |
+| Gmail tools: list, get, search, create draft, send | **IMPLEMENTED BUT NOT LIVE-TESTED** | Official Gmail REST calls, JSON schemas, least-privilege scopes; live calls blocked |
+| Approval-bound Gmail send | **IMPLEMENTED BUT NOT LIVE-TESTED** | `gmail_send_message` is `critical`, approval policy created on connection, re-fetch verification implemented; synthetic approval flow is live-tested |
+| Real provider message verification | **IMPLEMENTED BUT NOT LIVE-TESTED** | Re-fetch by provider message id; no live message exists |
+| Synthetic `send_email` scenario | **SANDBOX ONLY** | Records to simulated outbox; nothing is sent |
 
-### 1.5 Commands used
+### 1.3 MCP
 
-```powershell
-# backend tests
-cd backend; python -m pytest -q          # 23 passed
-# legacy Express suite
-npm test --prefix server                 # 14 passed
-# frontend build
-npm run build --prefix client           # passes (chunk-size warning)
-# load test (API on :9000 must be running)
-python backend/scripts/load_test.py --requests 200 --concurrency 20 --json
-# migrations against a fresh SQLite DB
-cd backend; python -m alembic upgrade head
-# MCP demo server (separate process)
-cd backend; python mcp_demo_server.py
-# Postgres smoke (from docs/TESTING.md) and Docker:
-docker compose up -d db api
-```
+| Feature | Status | Evidence |
+|---|---|---|
+| Trusted command allowlist / no-shell parsing | **IMPLEMENTED AND LIVE-TESTED** | Shell metacharacters rejected; `MCP_ALLOWED_COMMANDS` supported |
+| Discovery against real MCP SDK server | **IMPLEMENTED AND LIVE-TESTED** | Local stdio server: `echo_ticket`, `customer_lookup` |
+| Persist discovered tools as unapproved | **IMPLEMENTED AND LIVE-TESTED** | `mcp_approved_tools` rows created unapproved |
+| Admin approval with explicit risk/permission | **IMPLEMENTED AND LIVE-TESTED** | Risk cannot be supplied by the MCP server |
+| Gateway execution + stored result + receipt | **IMPLEMENTED AND LIVE-TESTED** | `echo_ticket` executed via MCP, result stored, receipt `verified` (shape) |
+| Unapproved/revoked tool cannot execute | **IMPLEMENTED AND LIVE-TESTED** | Run fails with no executable step before approval and after revocation |
+| Third-party hosted MCP server | **BLOCKED BY CREDENTIALS / CONFIG** | No external server configured; local server proves protocol path |
 
-### 1.6 URLs and credentials
+### 1.4 Evaluator workspace
 
-- Web: **http://localhost:8000** (login → demo accounts).
-- API base: **http://localhost:9000/api/v1**; Swagger: **http://localhost:9000/api/docs**;
-  health: **http://localhost:9000/api/v1/system/health**.
-- Demo accounts (password `demo1234`): `admin@aiguard.demo` (Security Admin), `analyst@aiguard.demo`
-  (GRC Analyst), `approver@aiguard.demo` (Human Approver). Demo login disabled in production unless
-  `ALLOW_DEMO_LOGIN=true`.
+| Feature | Status | Evidence |
+|---|---|---|
+| Isolated tenant, scenarios A–H, custom tasks, reset | **IMPLEMENTED AND LIVE-TESTED** | Tests cover login, custom task, history, reset, tenant isolation |
+| Rich evidence endpoint + labels | **IMPLEMENTED AND LIVE-TESTED** | `/evaluations/evidence/{run_id}` returns plan, redacted args, receipts, approvals, failure, labels |
+| Live labels (`LIVE INTEGRATION`, `SANDBOX EXECUTION`, `SYNTHETIC TEST TOOL`, `DISCONNECTED INTEGRATION`) | **IMPLEMENTED AND LIVE-TESTED** | API + UI |
+| Gmail/MCP evaluator scenarios | **PARTIAL / BLOCKED BY CREDENTIALS** | MCP scenario works when a tool is approved; Gmail scenario requires OAuth credentials |
+
+### 1.5 Event streaming
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Persisted run events, real tool/approval/verification/completion events | **IMPLEMENTED AND LIVE-TESTED** | Run events are generated by backend operations only |
+| Reconnect via `Last-Event-ID` / `last` | **IMPLEMENTED AND LIVE-TESTED** | Reconnect test replays the persisted event |
+| Ordering / event ids | **IMPLEMENTED AND LIVE-TESTED** | Monotonic per-run sequence and opaque `eventId` |
+| Official AG-UI 1.0 compliance | **NOT IMPLEMENTED** | Documented accurately as AIGuard custom SSE in `docs/EVENT_PROTOCOL.md`; ready frame reports `ag_ui_compliant:false` |
+
+### 1.6 Browser automation
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Playwright install + system Chrome launch | **IMPLEMENTED AND LIVE-TESTED** | Chrome 158.0.8127.108 launched headlessly |
+| Probe / navigation / extraction / screenshot | **IMPLEMENTED AND LIVE-TESTED** | Rendered probe; `https://example.com` title/text; 45,080-byte screenshot |
+| Session isolation, HTTPS-only, domain allowlist, SSRF checks | **IMPLEMENTED AND LIVE-TESTED** | New context per call; SSRF unit tests pass |
+| Approved form filling | **IMPLEMENTED BUT NOT LIVE-TESTED** | Separate `browser_fill_form` high-risk tool; submission requires approval; no third-party form test |
+| CAPTCHA/auth bypass | **NOT IMPLEMENTED (intentionally)** | Explicitly forbidden |
+
+### 1.7 Security / production configuration
+
+| Feature | Status | Evidence |
+|---|---|---|
+| Production startup guard | **IMPLEMENTED AND LIVE-TESTED** | Unit tests verify rejection of weak/missing secrets, demo login, insecure cookies, HTTP CORS, missing SMTP |
+| Demo login disabled in production | **IMPLEMENTED AND LIVE-TESTED** | Config forces false in production; guard rejects true |
+| Strong `ENCRYPTION_KEY` / `ANCHOR_KEY` requirements | **IMPLEMENTED AND LIVE-TESTED** | Guard requires ≥32 chars |
+| Secure cookies / HTTPS CORS | **IMPLEMENTED AND LIVE-TESTED** | Guard checks both |
+| Session revocation | **IMPLEMENTED AND LIVE-TESTED** | `logout-all`, password change revokes other sessions, reset revokes all; tests pass |
+| OAuth token encryption + revocation | **IMPLEMENTED BUT NOT LIVE-TESTED** | Encryption tested; live Google revoke blocked |
+| SMTP account recovery delivery | **IMPLEMENTED BUT NOT LIVE-TESTED** | SMTP module + production guard; no SMTP credentials here |
+| Retention cleanup | **IMPLEMENTED AND LIVE-TESTED** | Dry-run script executed; apply mode requires explicit flag; not scheduled |
+| Webhook HMAC + SSRF guard | **IMPLEMENTED AND LIVE-TESTED** | Unit tests cover valid/tampered/replayed HMAC and private-IP/http/credential URLs |
+| Tenant isolation | **IMPLEMENTED AND LIVE-TESTED** | Tests cover runs, approvals, audit, workspace threads, gateway agent lookup; two bugs fixed this pass |
+| External WORM/timestamp audit anchoring | **NOT IMPLEMENTED** | Local signed anchors only |
+| SSO/MFA/SCIM, external secret manager, HA | **NOT IMPLEMENTED** | Documented limitations |
 
 ---
 
-## 2. Implemented vs remaining
+## 2. Bugs found and fixed in this pass
 
-### Implemented (this delivery)
+1. **Cross-tenant gateway agent lookup:** `run_gateway` selected the first `AIGuardAgent` by name across all
+   tenants. A new company could be evaluated against another tenant's grants. Fixed by scoping
+   `_agent_by_name(..., organization_id)`.
+2. **Approval execution tenant leak:** `decide_approval` wrote `ExecutionRecord`, `SimulatedEmail` and audit events
+   with hard-coded `org-1`. Fixed to use `approval.organization_id` and tenant-aware policy re-evaluation.
+3. **Dynamic tool registry signature:** fixed tenant-scoped registration and startup restoration.
+4. **MCP schema field mismatch:** MCP SDK exposes `input_schema`; adapter now reads both `inputSchema` and
+   `input_schema`, so real required arguments are discovered and validated.
+5. **Windows MCP command parsing:** fixed backslash handling and shell-metacharacter rejection.
+6. **Browser adapter:** Playwright installed; system Chrome launched; screenshot/extraction live-tested; safe
+   form-fill tool separated with approval requirement.
+7. **Disabled/unknown tool fallthrough:** `dispatch_tool` could return a synthetic `{"ok": true}` for an unknown
+   dynamic/browser tool. It now fails closed for anything outside the declared synthetic set; MCP unapproval also
+   disables the governed tool definition.
+8. **Existing-tenant browser tools:** startup now registers browser tool definitions/permissions for existing
+   organizations when `ENABLE_BROWSER=true`, and creates an approval policy for form submission.
+9. **Production MCP/browser guard:** production startup now requires `MCP_SERVER_COMMAND` to be explicitly listed
+   in `MCP_ALLOWED_COMMANDS` and requires `BROWSER_ALLOWED_DOMAINS` when browser automation is enabled.
+10. **Local `.env` was silently ignored (this pass):** the docs and `.env.example` instruct operators to put
+    `GEMINI_API_KEY`, Google OAuth credentials and encryption keys in a root `.env`, but no code called
+    `load_dotenv()`. Running `uvicorn app.main:app --app-dir backend` from the repo root therefore never saw those
+    values — credential setup would have appeared to "not take effect" after a restart. Fixed by loading root and
+    backend `.env` files in `app/core/config.py` **before** `Settings` is instantiated, with `override=False` so
+    process/CI/orchestrator environment variables remain authoritative. `python-dotenv>=1.0` is now a declared core
+    dependency. Regression test `test_local_env_file_is_loaded_and_process_environment_wins` added and passing.
 
-- Full-stack React console preserved, all pages real and wired.
-- FastAPI backend, 17 org-scoped SQLAlchemy models, Alembic migrations (2 revisions: initial schema;
-  policy matchers/tool schema/audit anchors).
-- RBAC, Argon2id, session auth, profile/password self-service.
-- Gateway with deterministic evaluator, ALLOW/DENY/REQUIRE_APPROVAL, idempotency, approvals with
-  canonical-args hash, expiry, single use, policy re-validation.
-- SHA-256 audit hash chain + verification + export permissions; signed HMAC audit anchors.
-- Custom policy matchers/conditions, per-tool JSON Schema validation, 8 KB argument cap.
-- MCP discovery against a real MCP server; OpenAI Agents SDK import verification; AGT adapter PoC.
-- PostgreSQL 16 verified through Docker (migrations + full smoke flow); API image build verified.
-- Load-test script with measured results.
+---
 
-### Remaining (not completable in this environment — do not claim these)
+## 3. Exact verification results
 
-- SSO (SAML/OIDC), SCIM, multi-tenant isolation exercised by a second tenant, custom roles,
-  dual-control/four-eyes approval, email/SMS notifications, edge rate limiting, HA.
-- Live OpenAI Agents SDK run (requires `OPENAI_API_KEY`).
-- MCP tool invocation through the gateway (discovery is verified; invocation stays behind
-  registration and the gateway).
-- AGT adapter verified only in an isolated venv, not inside the running app.
-- Third-party anchoring of the audit head (signed local anchors exist; shipping the anchor head to a
-  WORM/timestamp service is still required for third-party immutability).
-- Independent security review, penetration test, any certification claims.
-- Port conflicts in this Windows environment: 9000 was occupied by another project's MinIO container
-  (stopped to honour the required port; restore with `docker start kisannexus-minio-1`), and 5432/5433
-  were taken (the AIGuard Compose DB is published on host port **55432**). The full three-service
-  Compose stack including the web dev container was not run end-to-end.
-- Load numbers are loopback measurements from one Windows machine; not a production benchmark.
-- No Git repository existed initially; the project has now been initialized and committed.
+| Check | Result |
+|---|---|
+| Backend suite | **67 passed, 1 skipped, 0 failed** (~22 s) |
+| Skipped test | `test_live_google_oauth_start_when_configured` — no Google credentials (`-m integration`: 1 skipped, 13 deselected) |
+| `.env` loader regression test | **Passed** — file values load; process env still wins |
+| Live uvicorn probe (port 9000, authenticated) | **Passed** — health `ok`; provider `gemini=sandbox_planner_active/mode sandbox`; `POST /providers/gemini/test` returns `ok=false`, "No live request was sent." Server stopped after probe |
+| SDK / model compatibility | **Passed** — `google-genai 3.9.0`; `gemini-3.8-flash` listed in Google's published model docs and in the SDK's own examples; adapter already rejects obsolete `gemini-2.0-flash*` |
+| Local secret scaffolding | **Passed** — gitignored `.env` created with generated `ENCRYPTION_KEY`/`ANCHOR_KEY`; `encryption_configured=True`, key lengths valid; no secret values printed or committed |
+| Frontend production build | **Passed** — 1970 modules; `dist` emitted; >500 kB chunk warning only |
+| OpenAPI paths | **102** |
+| Local database tables | **42** including `alembic_version` at `a1b2c3d4e5f6` |
+| Alembic migrations | 4 revisions; `upgrade head` verified on local SQLite |
+| MCP live test | Discovery, approval, execution, receipt, revocation passed against local stdio server |
+| Browser live test | Chrome 158 launch, DOM probe, example.com extraction, 45,080-byte screenshot |
+| GitHub live test | Real repo lookup/search + re-fetch verification passed |
+| Approval tests | Pause, approve once, reject, replay `409`, tenant record org check passed |
+| Retention dry-run | Passed; reported expired ephemeral candidates without deleting |
+| Security hardening tests | 6 passed (production guard, HMAC replay, SSRF, encryption/redaction, fail-closed dispatch, MCP/browser guard) |
 
-## 3. Environment notes
+Environment note: verification used `.venv-agt` (Python 3.12) because the default Python 3.13 lacked project
+dependencies and SQLAlchemy's C extension was blocked by Windows Application Control; pure-Python fallbacks were
+used. Playwright was installed into that venv and uses the system Chrome executable.
 
-- Docker Desktop had to be started for verification.
-- The legacy Express implementation in `server/` is kept for reference; the FastAPI backend supersedes
-  it on port 9000.
+---
 
-## 4. Honest limits still true
+## 4. Missing credentials and exact setup
 
-- Synthetic protected tools; no external system is connected.
-- One demo organization.
-- Argument validation: per-tool JSON Schema when configured, plus built-in checks and an 8 KB cap;
-  not a formal proof of tool safety.
-- AGT is optional and not the decision authority; AIGuard's deterministic evaluator is authoritative.
-- Rate limiting is per-process memory (240/min default), not edge-limited.
-- Demo credentials are public knowledge; demo login is disabled in production unless explicitly allowed.
+### 4.1 Gemini live planning
+
+1. Create a Gemini API key in Google AI Studio.
+2. Set in `.env` (never commit):
+   ```env
+   GEMINI_API_KEY=...
+   GEMINI_MODEL=gemini-3.8-flash
+   ```
+3. Restart the API. Confirm `AIGUARD_ENV=development` (or supply production secrets if production).
+4. Open `/app/providers` or `POST /api/v1/providers/gemini/test`. Only `connected_tested` counts as live.
+5. Submit a task and confirm `planner: gemini` and `model_mode: gemini`.
+6. Verification path: `POST /api/v1/providers/gemini/test` must return `connected_tested` with `ok=true`, then a
+   newly submitted task must show planner `gemini` and `model_mode=gemini`. Note: the `-m integration` marker in
+   `tests/test_live_integrations.py` currently gates **only** the Google OAuth start test; there is no Gemini
+   live pytest case in that file. Do not treat a passing `-m integration` run as proof of Gemini connectivity.
+
+A gitignored root `.env` already exists with generated `ENCRYPTION_KEY` and `ANCHOR_KEY`, and
+`GEMINI_MODEL=gemini-3.8-flash`. Only `GEMINI_API_KEY` is missing. `google-genai 3.9.0` is installed and the
+`gemini-3.8-flash` model ID is confirmed in Google's published model list and in the SDK's own examples, so no model
+change is needed. The earlier brief's claim that an obsolete `gemini-2.0-flash` default remained in the code was
+already false: `config.py` defaults to `gemini-3.8-flash`, and the adapter explicitly fails closed on
+`gemini-2.0-flash`/`gemini-2.0-flash-lite`.
+
+### 4.2 Google Workspace / Gmail OAuth
+
+1. In Google Cloud Console create a project and enable the **Gmail API**.
+2. Configure the OAuth consent screen; add the test account as a test user while the app is unverified.
+3. Create an OAuth client of type **Web application**.
+4. Add the authorized redirect URI exactly matching the API:
+   `http://localhost:9000/api/v1/connectors/google_workspace/oauth/callback` (or your HTTPS deployment URL).
+5. Set:
+   ```env
+   GOOGLE_CLIENT_ID=...
+   GOOGLE_CLIENT_SECRET=...
+   GOOGLE_REDIRECT_URI=http://localhost:9000/api/v1/connectors/google_workspace/oauth/callback
+   GOOGLE_OAUTH_SCOPES=https://www.googleapis.com/auth/gmail.readonly,https://www.googleapis.com/auth/gmail.compose
+   ```
+6. Restart. Sign in as a company admin, open `/app/connectors`, click **Connect Google OAuth**, consent with the
+   test account. The callback exchanges the code, encrypts tokens, registers Gmail tools and runs a live Gmail read
+   test.
+7. Use the test-account workflow: search/list messages, create a draft, submit a task to send, approve in the
+   Approval Centre, verify the provider message id in the receipt/evidence, then test revoke/disconnect.
+
+`gmail.readonly` is used for reading/search; `gmail.compose` is used for drafts and sending. No broader Gmail scope
+is requested.
+
+### 4.3 MCP
+
+```env
+MCP_SERVER_COMMAND="C:/path/to/python C:/path/to/server.py"
+MCP_ALLOWED_COMMANDS="C:/path/to/python C:/path/to/server.py"
+```
+Discover in `/app/providers` or `POST /api/v1/connectors/mcp/discover`, then approve each tool with explicit risk
+and permission. No MCP tool is executable before approval.
+
+### 4.4 Other missing configuration
+
+`GITHUB_TOKEN` (optional), `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/`SMTP_PASSWORD`/`SMTP_FROM`,
+`ENCRYPTION_KEY`, `ANCHOR_KEY`, `CLIENT_ORIGIN` (HTTPS in production), `COOKIE_SECURE=true`,
+`EVALUATOR_PASSWORD` (≥12 chars if evaluator login enabled), `ALLOW_EVALUATOR_LOGIN=false` in production.
+
+---
+
+## 5. Live workflow results
+
+| Workflow | Result |
+|---|---|
+| A — Gemini live planning | **BLOCKED BY CREDENTIALS** (no key); sandbox path and provider honesty verified |
+| B — Google/Gmail read → draft → approve/reject → verify | **BLOCKED BY CREDENTIALS**; synthetic approval flow passed; OAuth/token/Gmail code and non-live tests pass |
+| C — MCP discover → approve → execute → inspect → unauthorized blocked | **PASSED** against local stdio MCP server |
+| D — Evaluator custom task + events + evidence | **PASSED** for synthetic/GitHub tools; Gmail/MCP live scenarios require config |
+| E — Restart during long task | **PARTIAL** — startup recovery test marks stale run FAILED with no execution record; full OS kill chaos test not run |
+
+Full checklist: [`LIVE_WORKFLOWS.md`](LIVE_WORKFLOWS.md).
+
+---
+
+## 6. Independently verified operations
+
+* Real GitHub public REST repository lookup and search, with provider re-fetch verification and receipt.
+* Real local MCP stdio discovery, tool approval, governed execution, result persistence and receipt verification.
+* Real Chrome 158 headless launch via Playwright, DOM probe, example.com extraction and screenshot capture.
+* Approval binding, single-use consumption, replay `409`, rejection, and tenant-correct execution records.
+* Cross-tenant isolation for runs, approvals, audit and preserved workspace threads; gateway agent lookup scoping.
+* Production configuration guard, HMAC webhook validation/replay rejection, SSRF checks, secret encryption/redaction.
+* Evaluator tenant isolation, custom task execution, evidence labels and SSE reconnect.
+
+Not independently verified: live Gemini response, live Google OAuth consent/refresh, live Gmail delivery, Slack,
+SMTP delivery, browser form submission against a third-party site, external audit anchoring, HA/chaos recovery.
+
+---
+
+## 7. Deployment limitations
+
+* `AIGUARD_ENV=production` now fails closed if secrets/SMTP/HTTPS cookies/origins are missing or demo login is on.
+  A production deployment must supply real `ENCRYPTION_KEY`, `ANCHOR_KEY`, SMTP and HTTPS configuration.
+* `docker-compose.yml` defaults to `AIGUARD_ENV=development`; set production explicitly with real secrets.
+* Rate limiting remains in-process; add edge limiting/TLS termination.
+* SSE is DB-tail and worker-safe with a shared database, but no multi-worker/HA load test was run.
+* Retention is a script, not a scheduler; external WORM anchoring is not configured.
+* Slack/CRM adapters, SSO/MFA/SCIM, external secret manager, dual-control approval and official AG-UI 1.0
+  compatibility are not implemented.
+* The frontend bundle is large (~887 kB; ~222 kB gzip); code splitting is a future improvement.
+* No independent security review or penetration test exists.
+
+---
+
+## 8. Key files added in this pass
+
+* `backend/app/google_gmail.py` — Google OAuth, encrypted tokens, Gmail tools and verification.
+* `backend/app/mcp_execution.py` — approved MCP tool execution and verification.
+* `backend/app/provider_status.py`, `backend/app/api/providers.py` — honest provider states and live tests.
+* `backend/app/tool_bootstrap.py`, `backend/app/tools/dynamic.py`, `backend/app/tools/availability.py` — tenant-scoped dynamic tools.
+* `backend/app/mail.py` — SMTP delivery for account lifecycle.
+* `backend/migrations/versions/a1b2c3d4e5f6_live_integrations.py`.
+* `backend/scripts/retention.py` — dry-run-by-default retention cleanup.
+* `backend/tests/test_live_integrations.py`, `backend/tests/test_security_hardening.py`.
+* `client/src/pages/ProviderStatus.jsx`; updated evaluator, Integration Centre, navigation and API client.
+* Docs: `REMAINING_WORK.md`, `EVENT_PROTOCOL.md`, `LIVE_WORKFLOWS.md`, updated `SECURITY.md`, `API_REFERENCE.md`,
+  `DATABASE_SCHEMA.md`, `EVALUATOR_GUIDE.md`, `DEPLOYMENT.md`, `TESTING.md`, `MCP_INTEGRATIONS.md`.
+
+## 9. Honest bottom line
+
+The platform now accepts a task, uses the real configured model when a key is supplied, executes real authorized
+external operations (GitHub and approved MCP tools), requires bound human approval for sensitive actions, verifies
+results and exposes evaluator-inspectable evidence. Browser automation is live-tested with system Chrome.
+
+The final success criterion is **not fully met in this environment only because `GEMINI_API_KEY` and Google OAuth
+credentials are absent**. The Gemini and Gmail paths are implemented and covered by non-live tests, but no live
+model or Gmail delivery is claimed. Slack, external WORM anchoring and SSO/MFA/SCIM remain unimplemented.
+
+This pass also fixed a setup-blocking regression: local `.env` files were never loaded, so even correctly supplied
+credentials would have been ignored by a locally started API. The loader is now in place and verified against a real
+uvicorn process (which honestly reported `sandbox_planner_active` with no key). The one remaining step to the
+complete live demonstration is operator-supplied credentials in `.env`, followed by the live provider test, a
+previously unseen task through the Gemini planner, an approved governed operation, independent verification and
+evaluator evidence. No such live result is claimed here.

@@ -54,6 +54,23 @@ def demo_login(body: DemoLoginIn, request: Request, response: Response, db: DbSe
     return payload
 
 
+@router.post("/evaluator-login")
+def evaluator_login(request: Request, response: Response, db: DbSession = Depends(get_db)):
+    """Sign in to the isolated evaluator workspace (credentials from env config)."""
+    from app.core.config import settings
+    if not settings.allow_evaluator_login:
+        raise ApiError(403, "Evaluator login is disabled.")
+    email = settings.evaluator_email.strip().lower()
+    user = db.query(User).filter(User.email == email, User.role == "evaluator", User.is_active.is_(True)).first()
+    if not user:
+        raise ApiError(404, "Evaluator workspace is not configured. Restart the API to bootstrap it.")
+    if not verify_password(settings.evaluator_password, user.password_hash):
+        raise ApiError(401, "Evaluator credentials do not match configuration.")
+    payload = _complete_login(db, request, response, user, "auth.evaluator_login", "EVALUATOR_LOGIN")
+    payload["evaluator"] = True
+    return payload
+
+
 @router.post("/logout")
 def logout(request: Request, response: Response, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     session = getattr(request.state, "session", None)
@@ -63,6 +80,21 @@ def logout(request: Request, response: Response, user: User = Depends(get_curren
     db.commit()
     clear_session_cookie(response)
     return {"ok": True}
+
+
+@router.post("/logout-all")
+def logout_all(request: Request, response: Response, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    """Revoke every active session for this account, including the current one."""
+    from app.models import Session as SessionModel
+    current = getattr(request.state, "session", None)
+    rows = db.query(SessionModel).filter(SessionModel.user_id == user.id, SessionModel.revoked_at.is_(None)).all()
+    for row in rows:
+        row.revoked_at = now()
+    append_audit(db, event_type="auth.logout_all", organization_id=user.organization_id,
+                 actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="SESSIONS_REVOKED")
+    db.commit()
+    clear_session_cookie(response)
+    return {"ok": True, "revoked": len(rows), "current_session_id": current.id if current else None}
 
 
 @router.get("/me")
@@ -84,14 +116,20 @@ def update_profile(body: ProfileIn, user: User = Depends(get_current_user), db: 
 
 
 @router.post("/password")
-def change_password(body: PasswordIn, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+def change_password(body: PasswordIn, request: Request, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     if not verify_password(body.current_password, user.password_hash):
         raise ApiError(400, "Current password is incorrect.")
     if len(body.new_password) < 8:
         raise ApiError(400, "New password must be at least 8 characters.")
     if body.new_password == body.current_password:
         raise ApiError(400, "New password must be different from the current password.")
+    from app.models import Session as SessionModel
+    current = getattr(request.state, "session", None)
     user.password_hash = hash_password(body.new_password)
+    query = db.query(SessionModel).filter(SessionModel.user_id == user.id, SessionModel.revoked_at.is_(None))
+    if current is not None:
+        query = query.filter(SessionModel.id != current.id)
+    revoked = query.update({SessionModel.revoked_at: now()}, synchronize_session=False)
     append_audit(db, event_type="auth.password_changed", organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="PASSWORD_CHANGED")
     db.commit()
-    return {"ok": True, "note": "Password changed. Other sessions are not revoked automatically in this demo; sign out to end this one."}
+    return {"ok": True, "revoked_other_sessions": revoked, "note": "Password changed. Other sessions were revoked."}

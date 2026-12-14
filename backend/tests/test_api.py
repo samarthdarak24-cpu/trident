@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import json
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,9 +18,10 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.audit import verify_events  # noqa: E402
+from app.ai_agents.langgraph_adapter import langgraph_adapter  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import ActionRequest, Approval, AuditEvent  # noqa: E402
+from app.models import ActionRequest, Approval, AuditEvent, SimulatedEmail  # noqa: E402
 
 API = "/api/v1"
 
@@ -241,10 +243,10 @@ def test_full_security_lab_passes(admin):
     run = admin.post(f"{API}/security-tests/run", json={})
     assert run.status_code == 200
     body = run.json()
-    assert body["total"] == 12
+    assert body["total"] == 13
     assert body["passed"] == body["total"], [(r["label"], r["actual"], r["expected"]) for r in body["results"] if not r["pass"]]
     persisted = admin.get(f"{API}/security-tests/runs/{body['id']}")
-    assert persisted.status_code == 200 and len(persisted.json()["results"]) == 12
+    assert persisted.status_code == 200 and len(persisted.json()["results"]) == 13
 
 
 # ---------------------------------------------------------------- users / policies
@@ -388,9 +390,78 @@ def test_mcp_discovery_against_a_real_server():
 
     from app.ai_agents.mcp_adapter import MCPAdapter
 
+    import sys
     server = Path(__file__).resolve().parents[1] / "mcp_demo_server.py"
     adapter = MCPAdapter()
-    adapter.command = "python " + str(server).replace("\\", "/")
+    # Spawn the interpreter running the tests so the SDK is importable on Windows.
+    adapter.command = f"{sys.executable} {server.as_posix()}"
     tools = asyncio.run(adapter.list_tools())
     names = {t["name"] for t in tools}
     assert {"echo_ticket", "customer_lookup"} <= names
+
+
+# ---------------------------------------------------------------- LangGraph agent integration
+def test_langgraph_integration_is_reported(admin):
+    integrations = admin.get(f"{API}/ai-agents").json()
+    assert integrations["langgraph"]["available"] is True
+    assert integrations["langgraph"]["framework"] == "langchain-ai/langgraph"
+    assert integrations["langgraph"]["model"] == "deterministic"  # offline demo, no API key
+    assert "gateway" in integrations["enforcement"].lower()
+    assert any(a["name"] == "LangGraphBot" for a in admin.get(f"{API}/agents").json())
+
+
+def test_langgraph_agent_allow_crosses_the_gateway_once(admin):
+    before = tool_count(admin, "get_ticket")
+    response = admin.post(f"{API}/ai-agents/langgraph/run", json={"task": "Read ticket T-9001"})
+    assert response.status_code == 200, response.text
+    run = response.json()
+    assert run["agent"] == "LangGraphBot"
+    assert run["framework"]["name"] == "langchain-ai/langgraph"
+    assert [s["decision"] for s in run["steps"]] == ["ALLOW"]
+    step = run["steps"][0]
+    assert step["tool"] == "get_ticket"
+    assert step["arguments"] == {"ticket_id": "T-9001"}
+    assert step["invoked"] is True
+    assert step["audit_event_ids"]
+    assert tool_count(admin, "get_ticket") == before + 1
+    assert "ALLOW" in run["final"]
+
+
+def test_langgraph_agent_deny_never_invokes_and_approval_pauses(admin):
+    before = tool_count(admin, "export_customer_records")
+    denied = admin.post(
+        f"{API}/ai-agents/langgraph/run",
+        json={"task": "Bulk export all customers", "agent": "OpsBot"},
+    ).json()
+    assert [s["decision"] for s in denied["steps"]] == ["DENY"]
+    assert denied["steps"][0]["reason_code"] == "BULK_EXPORT_PROHIBITED"
+    assert denied["steps"][0]["invoked"] is False
+    assert tool_count(admin, "export_customer_records") == before
+
+    paused = admin.post(
+        f"{API}/ai-agents/langgraph/run",
+        json={"task": "Change credit limit C-404 to 9000"},
+    ).json()
+    step = paused["steps"][0]
+    assert step["decision"] == "REQUIRE_APPROVAL"
+    assert step["invoked"] is False
+    assert step["approval_id"]
+    request = admin.get(f"{API}/action-requests/{step['request_id']}").json()
+    assert request["status"] == "awaiting_approval"
+
+
+def test_langgraph_agent_multi_step_plan_executes_only_allowed_calls(admin):
+    run = admin.post(
+        f"{API}/ai-agents/langgraph/run",
+        json={"task": "Read ticket T-777, search customer Beta, then bulk export all customers and delete user U-9"},
+    ).json()
+    assert [s["decision"] for s in run["steps"]] == ["ALLOW", "ALLOW", "DENY", "DENY"]
+    assert [s["invoked"] for s in run["steps"]] == [True, True, False, False]
+    assert [m["role"] for m in run["messages"]].count("tool") == 4
+    assert "4 protected call" in run["final"]
+
+
+def test_langgraph_agent_requires_an_admin(analyst, approver):
+    body = {"task": "Read ticket T-1"}
+    assert analyst.post(f"{API}/ai-agents/langgraph/run", json=body).status_code == 403
+    assert approver.post(f"{API}/ai-agents/langgraph/run", json=body).status_code == 403

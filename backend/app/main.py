@@ -13,11 +13,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api import api_router
+from app.ai_agents.langgraph_adapter import ensure_langgraph_agent
 from app.core.config import settings
 from app.core.exceptions import ApiError, api_error_handler
 from app.core.security import ROLES  # noqa: F401  (documents the role set at import time)
 from app.database import SessionLocal, init_db
-from app.services import expire_stale_approvals, seed_database
+from app.services import expire_stale_approvals, ensure_agent_workspace, ensure_org_agent, seed_database
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("aiguard")
@@ -26,13 +27,48 @@ _hits: dict[str, list[float]] = defaultdict(list)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    issues = settings.production_issues
+    if issues:
+        # Fail closed before serving traffic with weak production configuration.
+        raise RuntimeError("Production configuration is invalid: " + "; ".join(issues))
     init_db()
     db = SessionLocal()
     try:
         seeded = seed_database(db)
+        ensure_langgraph_agent(db)
+        ensure_agent_workspace(db)
+        # Idempotently guarantee every organization has the governed agent needed
+        # by the run gateway. Pre-seeded/demo tenants previously missed this and
+        # every tool call failed closed with AGENT_NOT_FOUND.
+        try:
+            from app.models import Organization
+            for org_row in db.query(Organization).all():
+                ensure_org_agent(db, org_row.id)
+        except Exception as exc:
+            logger.warning("Per-organization governed agent bootstrap skipped: %s", exc)
         expire_stale_approvals(db)
         if seeded:
             logger.info("Seeded the demo organization, users, agents, tools and audit history.")
+        # Autonomous platform bootstrap: evaluator tenant + per-org governed agent.
+        try:
+            from app.services import ensure_evaluator_workspace
+            ensure_evaluator_workspace(db)
+        except Exception as exc:  # bootstrap must not prevent a healthy startup
+            logger.warning("Evaluator workspace bootstrap skipped: %s", exc)
+        try:
+            from app.tool_bootstrap import load_all
+            loaded = load_all(db)
+            if any(v for v in loaded.values()):
+                logger.info("Restored dynamic tenant tools: %s", {k: sum(v.values()) for k, v in loaded.items()})
+        except Exception as exc:
+            logger.warning("Dynamic tool restoration skipped: %s", exc)
+        try:
+            from app.agent_runtime.reliability import recover_stale_runs
+            recovered = recover_stale_runs(db)
+            if recovered:
+                logger.warning("Recovered %s interrupted agent run(s).", recovered)
+        except Exception as exc:
+            logger.warning("Run recovery skipped: %s", exc)
     finally:
         db.close()
     yield

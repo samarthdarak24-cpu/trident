@@ -40,5 +40,6 @@ def get_db():
 
 
 def init_db() -> None:
-    from app import models  # noqa: F401  (register mappings)
+    from app import models  # noqa: F401  (register original mappings)
+    from app import models_platform  # noqa: F401  (register platform mappings)
     Base.metadata.create_all(bind=engine)

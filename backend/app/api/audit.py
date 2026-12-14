@@ -24,9 +24,10 @@ reports_router = APIRouter(prefix="/reports", tags=["reports"])
 def list_events(
     q: str | None = None, event_type: str | None = None, decision: str | None = None,
     actor_id: str | None = None, offset: int = 0, limit: int = Query(default=200, ge=1, le=200),
-    _user: User = Depends(get_current_user), db: DbSession = Depends(get_db),
+    user: User = Depends(get_current_user), db: DbSession = Depends(get_db),
 ):
-    rows = db.query(AuditEvent).order_by(desc(AuditEvent.sequence_number)).all()
+    # Tenant isolation: an organization only ever sees its own audit chain.
+    rows = db.query(AuditEvent).filter(AuditEvent.organization_id == user.organization_id).order_by(desc(AuditEvent.sequence_number)).all()
     items = [audit_dict(e) for e in rows]
     if event_type:
         items = [e for e in items if e["event_type"] == event_type]
@@ -43,9 +44,9 @@ def list_events(
 
 
 @audit_router.get("/events/{event_id}")
-def get_event(event_id: str, _user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+def get_event(event_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     event = db.get(AuditEvent, event_id)
-    if not event:
+    if not event or event.organization_id != user.organization_id:
         raise ApiError(404, "Audit event not found")
     return audit_dict(event)
 
