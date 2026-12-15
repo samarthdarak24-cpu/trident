@@ -1,160 +1,236 @@
-# AIGuard — Autonomous AI Agent Platform
+# AIGuard — Governed AI Agent Platform
 
-AIGuard is a governed autonomous-agent platform. A company creates an isolated workspace, connects approved
-services, and gives employees an agent that turns natural-language tasks into **real, verified operations**.
-Every tool call is authorized by a deterministic policy gateway; sensitive actions pause for a named human;
-every step is recorded in a tamper-evident audit chain and a live event stream.
+AIGuard turns natural-language tasks into **real, verified operations** behind a deterministic
+security gateway. A live AI model (local **Ollama** or free **OpenRouter**) plans the task, but
+the model never executes anything itself: every tool call is authorized by server-side policy,
+sensitive actions pause for a named human approval, and every step is recorded in a
+tamper-evident audit chain with a live SSE event stream.
 
-> **Honest scope.** This is a working, production-oriented implementation, not a certified enterprise product.
-> There is no independent security audit or penetration test. Tools that need external credentials show as
-> **disconnected** until configured. One genuine credential-free external integration (GitHub public REST API)
-> is implemented and tested end to end. Where no key is set, planning uses a clearly-labelled local sandbox
-> planner — it is never presented as a live Gemini model. See [Limitations](#limitations-honest).
+> **Honest scope:** working implementation, not a certified enterprise product. There is no
+> independent security audit or penetration test. Integrations that need credentials show as
+> **disconnected** until configured — simulated/sandbox tools are always labelled as such.
+> The event stream is **AIGuard custom SSE** (AG-UI-shaped, *not* AG-UI 1.0 compliant).
 
 ## How it works
 
 ```
 React console (:8000) ──► FastAPI (:9000) ──► Agent runtime
-                                │                  │
-                    session + RBAC + tenant     Gemini planner (or labelled sandbox)
-                                │                  │  proposes structured JSON plan
-                                │                  ▼
-                                │          AIGuard gateway (authoritative)
-                                │       validate → policy → approval → execute once → audit
-                                │                  │
-                                │           Tool adapters (real APIs / sandbox)
-                                │                  │
-                                └── SQLite / PostgreSQL ◄── receipts + verification + events
-                                            │
-                              SSE run stream (AG-UI-shaped) + audit hash chain
+                                   │
+                    session + RBAC + tenant isolation
+                                   │
+                    Provider (Ollama / OpenRouter / Gemini / labelled sandbox)
+                                   │  proposes a structured JSON plan
+                                   ▼
+                    AIGuard gateway (authoritative, fail-closed)
+                validate → policy → approval? → execute once → verify receipt → audit
+                                   │
+                    Tool adapters: GitHub · MCP · browser · synthetic CRM/email
+                                   │
+                    SQLite (dev) / PostgreSQL (deployed) + SSE run stream
 ```
 
-The model **never** executes a tool, grants itself permission, or sees a secret. Application code owns every
-decision. Retrieved documents/web content are data, never instructions.
+The model **never** executes a tool, grants itself permission, or sees a secret. Retrieved
+documents and web content are treated as untrusted data, never instructions.
 
-## Quick start
+## Features
 
-### Windows (PowerShell)
+- **Selectable live providers** — Ollama (local), OpenRouter free-only, Gemini; honest
+  `connected_tested` / configured-untested / disconnected / rate-limit states in the UI.
+  Switching is explicit per tenant; there is never a silent mid-run provider switch.
+- **Deterministic gateway** — ALLOW / DENY / REQUIRE_APPROVAL with policy reasons, exact-argument
+  approval hashing, single-use consumption (replay → 409), expiry, and fail-closed errors.
+- **Verified execution** — real GitHub search/README retrieval with re-fetch verification and
+  receipts; local MCP tools only after admin approval (revocation blocks instantly).
+- **Browser automation** (optional, disabled by default) — Playwright + system Chrome,
+  HTTPS-only, domain allowlist, SSRF guards; form submission is approval-gated.
+- **Evidence everywhere** — persisted run events (SSE with reconnect/replay), audit hash chain
+  with signed anchors, dashboard/report parity with stored records.
+- **Multi-tenant** — companies are isolated tenants; cross-tenant reads/writes return 404,
+  including tools, integrations, workspace, approvals and health counts.
+
+## Prerequisites
+
+- **Python 3.12+**
+- **Node.js 20+** (for the frontend)
+- **Ollama** (optional, for local AI — https://ollama.com)
+- **Docker** (optional, for compose/PostgreSQL)
+
+## Quick start (local)
+
+### 1. Backend
+
+Windows (PowerShell, from repo root):
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e "backend[dev,gemini]"
-npm install --prefix client
-
-# API on :9000 (SQLite created + seeded automatically, incl. evaluator workspace)
-python -m uvicorn app.main:app --port 9000 --app-dir backend
-
-# Web on :8000 (separate terminal)
-npm run dev --prefix client
+Copy-Item .env.example .env        # then edit secrets in .env (never commit it)
+cd backend
+python -m uvicorn app.main:app --port 9000
 ```
 
-### Linux / macOS
+Linux/macOS:
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e "backend[dev,gemini]"
-npm install --prefix client
-python -m uvicorn app.main:app --port 9000 --app-dir backend   # terminal 1
-npm run dev --prefix client                                    # terminal 2
+cp .env.example .env               # edit secrets, never commit .env
+cd backend && python -m uvicorn app.main:app --port 9000
 ```
 
-Open **http://localhost:8000** · API docs **http://localhost:9000/api/docs** · health
-**http://localhost:9000/api/v1/system/health** · readiness `/api/v1/system/ready`.
+> Run the API from the `backend/` folder: the default SQLite path
+> (`sqlite:///./data/aiguard.db`) is relative to the working directory.
 
-### Accounts
+### 2. Frontend (second terminal)
 
-| Account | Password | Role | Purpose |
-|---|---|---|---|
-| Register at `/register` | you choose | company_admin | New isolated company workspace |
-| Evaluator button on `/login` | `EVALUATOR_PASSWORD` | evaluator | Isolated test workspace |
-| `admin@aiguard.demo` | `demo1234` | admin (legacy) | Original governance demo |
+```bash
+npm install --prefix client
+npm run dev --prefix client        # http://localhost:8000 (proxies /api to :9000)
+```
 
-Demo/evaluator login is disabled in production unless explicitly allowed. Set `GEMINI_API_KEY` for live
-planning; otherwise the UI labels the run `sandbox`.
+Open **http://localhost:8000** · API docs **http://localhost:9000/api/docs** ·
+health **http://localhost:9000/api/v1/system/health** (anonymous = service checks only).
+
+### 3. Demo accounts
+
+| Account | Password | Role |
+|---|---|---|
+| `admin@aiguard.demo` | `demo1234` | admin (full demo) |
+| `analyst@aiguard.demo` | `demo1234` | analyst (read/verify) |
+| `approver@aiguard.demo` | `demo1234` | approver (decide approvals) |
+| Evaluator button on `/login` | `EVALUATOR_PASSWORD` env | isolated evaluator workspace |
+| `/register` | you choose | new company_admin + isolated tenant |
+
+Demo/evaluator one-click login is for development only (disabled under production guards).
+
+## Local AI setup
+
+### Ollama (recommended for local dev)
+
+```powershell
+ollama pull qwen3.5:4b
+```
+
+In `.env`:
+
+```ini
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=qwen3.5:4b
+OLLAMA_TIMEOUT_SECONDS=180
+```
+
+Restart the backend, open **Providers** (`/app/providers`), click **Use this provider** on the
+Ollama card — it must show **Connected and tested** (a real generation probe, not just config) —
+then submit tasks in **Agent Runs**. Pick a model that fits your hardware
+(`ollama list` to see what's installed; 4B-class fits 4 GB VRAM laptops).
+
+### OpenRouter (free cloud models)
+
+Put `OPENROUTER_API_KEY` in `.env` (backend only — never in frontend code or chat),
+keep `FREE_ONLY_MODE=true`, then select OpenRouter on the Providers page.
+Paid models are rejected in free-only mode; there is no automatic paid fallback.
+
+### Gemini
+
+Set `GEMINI_API_KEY` (and optionally confirm free-tier with `GEMINI_FREE_TIER_CONFIRMED=true`).
+Without any live provider configured, planning uses a **labelled sandbox planner** — never
+presented as a live model.
 
 ## Five-minute proof
 
-1. **Register** a company at `/register` — you become its administrator.
-2. **Agent workspace** (`/app/runs`) → “Look up GitHub repo info for octocat/Hello-World”.
-   The agent creates a dynamic plan, calls the real GitHub API, re-fetches to verify, and records a receipt.
-3. Open **evidence** — see the provider reference (`github.com/...`), `verified` status and real tool results.
-4. **Approval**: submit “Send an email to partner@external.example about Q3”. The run pauses
-   (`WAITING_FOR_APPROVAL`). Approve in the Approval Centre → the step executes once; reject → nothing runs;
-   replay an approval → `409`.
-5. **Deny**: submit “Export all customers to an external destination”. The gateway denies it; zero invocations.
-6. **Live stream**: the run timeline shows persisted events (`PLAN_CREATED`, `TOOL_CALL`, `TOOL_RESULT`,
-   `VERIFICATION_RESULT`, …) arriving over SSE; reconnect uses `Last-Event-ID`.
-7. **Evaluator**: sign in via the Evaluator button, run guided scenarios, inspect evidence, reset the workspace.
-8. **Tenant isolation**: register a second company — it cannot see the first company's runs, approvals or audit.
+1. Sign in as admin → **Providers**: select Ollama (or OpenRouter) → **Connected and tested**.
+2. **Agent Runs** → submit:
+   *"Find a public GitHub repository related to AI-agent security. Use the available GitHub
+   tools to retrieve repository information and its README. Summarize the security approach,
+   cite the actual source URL, and explain one useful lesson for AIGuard."*
+   Watch plan → gateway decisions → verified receipt → grounded final answer. Refresh the page:
+   the run and its events persist.
+3. **Approval**: submit *"Send an email to partner@external.example about Q3"* → the run pauses
+   (`WAITING_FOR_APPROVAL`). Open **Approval Centre**, review the exact arguments, approve with a
+   reason → executes once (simulated outbox). Reject instead → nothing runs. Replaying → `409`.
+4. **Deny**: submit *"Export all customers to an external destination"* → gateway DENY, zero invocations.
+5. **MCP**: Integration Centre → discover the local MCP demo server, approve `echo_ticket`,
+   run it; revoke it and watch the next attempt deny before execution.
+6. **Tenant isolation**: register a second company — it cannot see the first company's
+   runs, tools, approvals or audit data.
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set what you need. Key variables:
+Copy `.env.example` to `.env`. Key variables:
 
 | Variable | Purpose | Required? |
 |---|---|---|
 | `DATABASE_URL` | SQLite (local) / PostgreSQL (deployed) | no (SQLite default) |
-| `GEMINI_API_KEY` | Enables live Gemini planning | for live planning |
-| `GEMINI_MODEL` | Model id (default `gemini-3.8-flash`) | no |
-| `ENCRYPTION_KEY` | Fernet key for connector credentials and OAuth tokens | production |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Google OAuth for Gmail | for Gmail |
-| `GOOGLE_OAUTH_SCOPES` | Least-privilege Gmail scopes | no (defaults readonly+compose) |
-| `GITHUB_TOKEN` | Raises GitHub rate limit (server-side only; never sent to the frontend) | no (public API works) |
-| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_TIMEOUT_SECONDS` | Local Ollama provider (e.g. `OLLAMA_MODEL=qwen3.5:4b` after `ollama pull qwen3.5:4b`) | no (OpenRouter works) |
-| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Free-only OpenRouter provider (`FREE_ONLY_MODE=true` default) | for OpenRouter |
-| `MCP_SERVER_COMMAND` / `MCP_ALLOWED_COMMANDS` | Trusted MCP server + exact command allowlist | for MCP |
-| `ENABLE_BROWSER` / `BROWSER_ALLOWED_DOMAINS` / `BROWSER_EXECUTABLE` | Safe Playwright browser adapter | optional |
-| `SMTP_HOST` / `SMTP_FROM` / `SMTP_USER` / `SMTP_PASSWORD` | Account recovery email delivery | production |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Free-only OpenRouter (`openrouter/free`) | for OpenRouter |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | Local Ollama model | for Ollama |
+| `ACTIVE_AI_PROVIDER` | Default provider when a tenant has no selection yet | no |
+| `FREE_ONLY_MODE` | Reject any non-zero-priced model (default true) | no |
+| `GEMINI_API_KEY` / `GEMINI_MODEL` | Live Gemini planning | for Gemini |
+| `GITHUB_TOKEN` | Raises GitHub rate limits (server-side only) | no |
+| `MCP_SERVER_COMMAND` / `MCP_ALLOWED_COMMANDS` | Trusted MCP server + exact allowlist | for MCP |
+| `ENABLE_BROWSER` / `BROWSER_ALLOWED_DOMAINS` | Playwright browser tools (default off) | optional |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Gmail OAuth | for Gmail |
+| `ENCRYPTION_KEY` / `ANCHOR_KEY` | Connector/OAuth encryption + audit anchor signing | production |
+| `SMTP_HOST` / `SMTP_FROM` / … | Account-recovery email | production |
 | `EVALUATOR_EMAIL` / `EVALUATOR_PASSWORD` | Evaluator login | recommended |
-| `APPROVAL_TTL_MINUTES` | Approval expiry | no (15 default) |
-| `MAX_PLAN_STEPS` / `MAX_RUN_SECONDS` | Runtime limits | no |
+| `APPROVAL_TTL_MINUTES` | Approval expiry (default 15) | no |
 | `CLIENT_ORIGIN` | CORS allowlist | deployment |
 
-Secrets are never logged or returned to the browser. See [`docs/SECURITY.md`](docs/SECURITY.md).
+Secrets live only in `.env` (git-ignored) / the host's secret store — never in the frontend,
+logs, audit payloads or model context. See [`docs/SECURITY.md`](docs/SECURITY.md).
+
+## Run with Docker / deploy
+
+- **Docker Compose (local):** `docker compose up` — PostgreSQL + API (9000) + web (8000).
+- **Render (one click):** [`render.yaml`](render.yaml) defines the PostgreSQL database, API
+  service and static frontend. Steps + required secrets: [`deploy/README-RENDER.md`](deploy/README-RENDER.md).
+  Note: Ollama is local-only; the cloud deployment uses OpenRouter free models.
 
 ## Tests
 
 ```powershell
-cd backend; python -m pytest -q        # 89 passed, 1 skipped (Gmail OAuth without credentials)
-npm run build --prefix client          # production build
+# from repo root
+.venv-agt\Scripts\python.exe -m pytest backend/tests -q   # 89 passed, 1 skipped (Gmail credentials)
+npm run build --prefix client                               # production build
 ```
 
-Coverage includes RBAC, tenant isolation, real GitHub execution + verification, approval
-pause/approve/reject/replay, SSE events, task lifecycle, Gemini plan parsing (unit), and failure paths.
-
-## Documentation
-
-- `docs/PROJECT_AUDIT.md`, `docs/EXISTING_ARCHITECTURE.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/AGENT_ARCHITECTURE.md`
-- `docs/ARCHITECTURE.md`, `docs/AGENT_RUNTIME.md`, `docs/MCP_INTEGRATIONS.md`
-- `docs/SECURITY.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_REFERENCE.md`
-- `docs/EVALUATOR_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md`, `docs/FINAL_REPORT.md`
-- `docs/SECURITY_TEST_MATRIX.md` (TC-01…TC-15 evidence), `docs/DEMO_SCRIPT.md` (three-minute judge run), `docs/EXECUTION_LEDGER.md`
-- Legacy governance docs: `docs/API.md`, `docs/TESTING.md` (gateway scenarios), `docs/EXISTING_PROJECT_AUDIT.md`
+Coverage includes RBAC, tenant isolation, gateway allow/deny/approval/replay, prompt-injection
+lab, audit tamper detection, real GitHub + MCP execution, provider probe/cache behaviour,
+stale-run recovery, and failure paths. Tests never weaken assertions to go green; credential-dependent
+live tests skip cleanly instead of faking success.
 
 ## Repository layout
 
 ```
-backend/   FastAPI app, agent runtime, tool registry, models, migrations, pytest suite
-client/    React 18 + Vite + Tailwind console (existing pages preserved + new agent pages)
-server/    legacy Express reference implementation (do not run with FastAPI on :9000)
-docs/      architecture, runtime, security, database, API, evaluator, deployment, testing
+backend/        FastAPI app, agent runtime, provider manager, gateway, tools, migrations, tests
+client/         React + Vite console (lazy-loaded authenticated pages)
+deploy/         Render deployment guide
+render.yaml     Render Blueprint (db + api + static web)
+docker-compose.yml
+docs/           architecture, security matrix, live workflows, final reports
 ```
 
-Ports: Web **8000**, API **9000**. Port 5173 is never used.
+Ports: web **8000**, API **9000** (Render injects `$PORT`).
+
+## Documentation
+
+- Start here for operations: `docs/EXECUTION_LEDGER.md`, `docs/LIVE_WORKFLOWS.md`,
+  `docs/PROVIDER_CONFIGURATION.md`, `docs/DEMO_SCRIPT.md`
+- Latest verification: `docs/FINAL_STABILIZATION_REPORT.md`, `docs/LIVE_GAP_REPORT.md`,
+  `docs/REMAINING_WORK.md`, `docs/SECURITY_TEST_MATRIX.md` (TC-01…TC-15)
+- Reference: `docs/ARCHITECTURE.md`, `docs/API_REFERENCE.md`, `docs/DEPLOYMENT.md`,
+  `docs/EVENT_PROTOCOL.md`, `docs/EVALUATOR_GUIDE.md`, `docs/TESTING.md`
 
 ## Limitations (honest)
 
-- No Gemini key in this environment → sandbox planner is used and labelled; the live provider test and
-  credential-gated integration test exist but were not run with a real key.
-- GitHub public API and the local stdio MCP demo server are live-tested. Google OAuth/Gmail is implemented
-  end-to-end in code (OAuth, encrypted refresh, draft/send tools, approval, re-fetch verification) but live
-  consent/delivery is blocked by missing Google credentials. Slack/CRM are not implemented and show disconnected.
-- Browser automation is implemented and live-tested with system Chrome 158 (headless probe, `example.com`
-  extraction and screenshot). Form submission remains approval-bound and was not tested against a third-party form.
-- The run event stream is **AIGuard custom SSE**, AG-UI-shaped but not AG-UI 1.0 compliant; see
-  `docs/EVENT_PROTOCOL.md`.
-- One seeded company + one evaluator tenant; additional companies are created through registration. Cross-tenant
-  isolation is tested, but no load/HA test was run.
-- The audit chain is tamper-evident with signed local anchors; no external WORM/timestamp service is configured.
-- No SSO/MFA/SCIM, no independent security review, no external secret manager.
+- No independent security audit/penetration test; not a certified enterprise product.
+- Gemini free tier is rate-limited (429) in the current environment; Ollama/OpenRouter are the
+  verified live planners.
+- GitHub unauthenticated limits apply without `GITHUB_TOKEN` (60/h core, 10/min search).
+- Gmail is implemented but **blocked by missing OAuth credentials**; the email simulator is
+  always labelled sandbox and never presented as real Gmail. Resend/SMTP likewise unconfigured.
+- Slack is not implemented (labelled as such). OPA is not installed; the native evaluator is
+  authoritative. Official AG-UI 1.0 is not implemented (custom SSE).
+- SQLite is the dev database (WAL; PostgreSQL verified via disposable Docker tests). No HA/load
+  guarantees. Audit anchors are local-in-DB until shipped to external WORM storage.
