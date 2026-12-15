@@ -12,7 +12,7 @@ services:
         destination: /index.html
     envVars:
       - key: VITE_API_URL
-        value: https://aiguard-api.onrender.com
+        value: https://aiguard-api-6f3i.onrender.com
   - type: web
     runtime: docker
     name: aiguard-api
@@ -28,7 +28,7 @@ services:
           name: aiguard-db
           property: connectionString
       - key: CLIENT_ORIGIN
-        value: https://aiguard-web.onrender.com
+        value: https://aiguard-web-gw5v.onrender.com
       - key: FREE_ONLY_MODE
         value: "true"
       - key: ACTIVE_AI_PROVIDER
