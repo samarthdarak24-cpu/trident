@@ -69,14 +69,19 @@ def set_session_cookie(response: Response, token: str) -> None:
         value=token,
         httponly=True,
         secure=settings.cookie_secure,
-        samesite="lax",
+        samesite=settings.cookie_samesite,
         max_age=settings.session_hours * 3600,
         path="/",
     )
 
 
 def clear_session_cookie(response: Response) -> None:
-    response.delete_cookie(settings.session_cookie, path="/")
+    response.delete_cookie(
+        settings.session_cookie,
+        path="/",
+        secure=settings.cookie_secure,
+        samesite=settings.cookie_samesite,
+    )
 
 
 def _resolve_session_user(request: Request, db: DbSession) -> User:

@@ -32,11 +32,20 @@ def _csv(name: str, default: str) -> tuple[str, ...]:
     return tuple(x.strip() for x in os.getenv(name, default).split(",") if x.strip())
 
 
+def _database_url(default: str) -> str:
+    url = os.getenv("DATABASE_URL", default).strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url.removeprefix("postgres://")
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url.removeprefix("postgresql://")
+    return url
+
+
 @dataclass(frozen=True)
 class Settings:
     app_name: str = "AIGuard API"
     environment: str = os.getenv("AIGUARD_ENV", "development")
-    database_url: str = os.getenv("DATABASE_URL", f"sqlite:///{(BASE_DIR / 'data' / 'aiguard.db').as_posix()}")
+    database_url: str = _database_url(f"sqlite:///{(BASE_DIR / 'data' / 'aiguard.db').as_posix()}")
     client_origins: tuple[str, ...] = _csv("CLIENT_ORIGIN", "http://localhost:8000")
     session_cookie: str = os.getenv("SESSION_COOKIE", "ag_session")
     session_hours: int = int(os.getenv("SESSION_HOURS", "8"))
@@ -46,6 +55,7 @@ class Settings:
         and os.getenv("AIGUARD_ENV", "development") != "production"
     )
     cookie_secure: bool = os.getenv("COOKIE_SECURE", "").lower() == "true" or os.getenv("AIGUARD_ENV") == "production"
+    cookie_samesite: str = os.getenv("COOKIE_SAMESITE", "lax").lower()
     port: int = int(os.getenv("PORT", "9000"))
     rate_limit_per_minute: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "240"))
     agt_enabled: bool = os.getenv("AGT_ENABLED", "true").lower() == "true"

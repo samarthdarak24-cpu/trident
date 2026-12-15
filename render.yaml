@@ -43,6 +43,10 @@ services:
         generateValue: true
       - key: ALLOW_DEMO_LOGIN
         value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: COOKIE_SAMESITE
+        value: none
       - key: ENABLE_BROWSER
         value: "false"
       - key: GITHUB_TOKEN
