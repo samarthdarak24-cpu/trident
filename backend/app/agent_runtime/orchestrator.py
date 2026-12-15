@@ -70,8 +70,10 @@ def create_run(db: DbSession, *, user, instruction: str, agent_name: str = "AIGu
 def _record_step(db: DbSession, run: AgentRun, step: dict, position: int) -> ExecutionStep:
     row = ExecutionStep(
         id=uid("stp-"), organization_id=run.organization_id, run_id=run.id,
-        step_key=step["id"], position=position, action=step["action"], tool=step["tool"],
-        arguments=step["arguments"], risk=step["risk"],
+        step_key=str(step["id"])[:40], position=position,
+        action=str(step.get("action") or "")[:80],
+        tool=str(step.get("tool") or "")[:80],
+        arguments=step["arguments"], risk=str(step.get("risk") or "low")[:20],
         requires_approval=bool(step.get("requires_approval")), reason=step.get("reason", ""),
         status="pending",
     )

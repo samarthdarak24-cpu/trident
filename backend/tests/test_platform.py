@@ -1019,3 +1019,33 @@ def test_concurrent_run_events_keep_contiguous_sequence():
         assert len({r.event_id for r in rows}) == count
     finally:
         db.close()
+
+
+def test_record_step_truncates_long_fields_for_postgres(client):
+    """LLM planners can emit >80-char step actions; bound columns to PostgreSQL VARCHAR limits."""
+    from app.agent_runtime.orchestrator import _record_step, create_run
+    from app.database import SessionLocal
+    from app.models import User
+
+    reg = new_company(client, "stepbound")
+    with SessionLocal() as db:
+        user = db.get(User, reg["user"]["id"])
+        run = create_run(db, user=user, instruction="Create a long-action step")
+        row = _record_step(
+            db,
+            run,
+            {
+                "id": "step_" + ("x" * 60),
+                "action": "Create a structured report summarizing the listed repositories and security posture from verified tool results",
+                "tool": "create_report_" + ("y" * 80),
+                "arguments": {"title": "t", "summary": "s"},
+                "risk": "low_" + ("z" * 30),
+                "requires_approval": False,
+                "reason": "test",
+            },
+            0,
+        )
+        assert len(row.step_key) == 40
+        assert len(row.action) == 80
+        assert len(row.tool) == 80
+        assert len(row.risk) == 20
