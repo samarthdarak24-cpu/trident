@@ -5,7 +5,7 @@ services:
     runtime: static
     name: aiguard-web
     buildCommand: npm --prefix client ci && npm --prefix client run build
-    publishPath: ./client/dist
+    staticPublishPath: ./client/dist
     routes:
       - type: rewrite
         source: /*
@@ -37,9 +37,9 @@ services:
       - key: OPENROUTER_API_KEY
         sync: false
       - key: ENCRYPTION_KEY
-        sync: false
+        generateValue: true
       - key: ANCHOR_KEY
-        sync: false
+        generateValue: true
       - key: ALLOW_DEMO_LOGIN
         value: "true"
       - key: ENABLE_BROWSER
