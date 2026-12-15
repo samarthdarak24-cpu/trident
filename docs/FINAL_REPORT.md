@@ -293,3 +293,74 @@ uvicorn process (which honestly reported `sandbox_planner_active` with no key). 
 complete live demonstration is operator-supplied credentials in `.env`, followed by the live provider test, a
 previously unseen task through the Gemini planner, an approved governed operation, independent verification and
 evaluator evidence. No such live result is claimed here.
+
+
+---
+
+## 10. Multi-provider free AI and Resend pass (2026-12-15)
+
+- Added unified `app/provider_manager.py` (BaseProvider: health_check/generate_plan/generate_response/get_usage/
+  get_model_information/close) with Gemini, OpenRouter and Ollama adapters.
+- Added tenant-scoped `provider_selections` table + `agent_runs.ai_provider/ai_model/provider_mode` (migration
+  `e8f4a1b2c3d5`), usage accounting and `PUT /providers/select`, `GET /providers/usage`,
+  `POST /providers/resend/test-send`.
+- `FREE_ONLY_MODE=true` rejects unverified/paid OpenRouter models (verified: `openai/gpt-4o` rejected) and requires
+  explicit `GEMINI_FREE_TIER_CONFIRMED` for Gemini.
+- Resend adapter added (`app/resend_mail.py`) as primary outbound sender with SMTP fallback; key is send-restricted
+  and `RESEND_FROM_EMAIL`/recipient are unset → **BLOCKED BY CONFIG**, no delivery claimed.
+- **LIVE-TESTED**: OpenRouter `openrouter/free` planning + governed tool execution + GitHub verification + usage.
+- **RATE-LIMITED**: Gemini new key hit free-tier 429 after transient 504/503; no paid fallback.
+- **BLOCKED BY CONFIG**: Ollama (reachable, no models installed); Resend sender config.
+- **BLOCKED BY CREDENTIALS**: Gmail OAuth (`GOOGLE_API_KEY` is not OAuth).
+- Backend regression: 68 passed, 1 skipped; frontend build passes.
+- See `docs/PROVIDER_CONFIGURATION.md` for exact commands, models and evidence.
+
+---
+
+## 11. Security-matrix completion pass (2026-12-15)
+
+- **Fixed a real C4 bypass:** unauthenticated `POST /api/v1/gateway/demo` previously called the real
+  `run_gateway` (ALLOW could invoke a protected tool, create an approval and append audit rows)
+  while claiming `"simulation": true`. It is now an evaluation-only preview: `request: null`,
+  `approval: null`, `execution.invoked: false`, read-only counters. Documented in `docs/API.md`.
+- **Fail-closed hardening (TC-09):** exceptions from `evaluate_policy` are converted into an explicit
+  `DENY / POLICY_EVALUATION_FAILED` request instead of an ambiguous 500.
+- **Added three regressions:** `test_public_demo_gateway_is_read_only` (TC-10),
+  `test_policy_evaluation_failure_fails_closed` (TC-09), `test_dashboard_metrics_match_stored_requests`
+  (TC-14) in `backend/tests/test_api.py`.
+- **Added required judging artifacts:** `docs/SECURITY_TEST_MATRIX.md` (TC-01…TC-15 mapped to named
+  tests), `docs/DEMO_SCRIPT.md` (three-minute timed run + backup matrix), `docs/EXECUTION_LEDGER.md`.
+- Verification: baseline 68 passed / 1 skipped; **final full suite 71 passed / 1 skipped in 272.71 s**
+  (`.venv-agt/Scripts/python.exe -m pytest -q backend/tests`); frontend production build passes.
+  Live-provider statuses remain unchanged — no new live claim is made.
+
+---
+
+## 12. UI-driven end-to-end journey pass (2026-12-15)
+
+**Definition of done met:** an evaluator opened the existing website, entered a new task, ran the real
+configured AI agent, watched its execution and security decisions, inspected the actual tool result and
+opened the associated evidence — without manually invoking backend endpoints.
+
+- Restarted the stale API process (it returned 500 on demo-login) with the current code; configured the
+  repository's local MCP demo server in gitignored `.env` (`MCP_SERVER_COMMAND` + exact allowlist).
+- Live OpenRouter `openrouter/free` selected through the provider UI; free-only mode retained.
+- Website run `run-63412273`: live planner, approved governed MCP tool `echo_ticket` (`ALLOW`,
+  `WITHIN_ASSIGNED_SCOPE`), `verified` receipt, live grounded final answer, 13 persisted events,
+  reconnect with **no duplicated events**, real duration `2050 ms`.
+- Website approval run `run-693460bd`: sensitive `send_email` paused, banner shown, a separate Human
+  Approver session approved the exact arguments with a reason; approval `consumed`, run `COMPLETED`.
+- Real failure path: the live model first emitted a fabricated `owner/repo`; the website surfaced the
+  real GitHub 404. Fixed with deterministic plan validation that substitutes governed repository
+  discovery when the user never supplied an identifier (`test_validate_plan_replaces_invented_repository`).
+  A later unauthenticated GitHub rate limit was likewise reported honestly, not faked.
+- Workspace hardening: active provider/model/status before running, live-vs-sandbox label, approval
+  banner, retry and rate-limit states, and an explicit SSE offline state with Reconnect/Replay.
+  Provider page model selection is now per-provider instead of shared. Audit page gained a run-evidence
+  table (run ID, model/mode, tool decisions, verification, approval) with an `Inspect` deep link to the
+  workspace; verified in the browser (`ui-audit-evidence.png`).
+- Detailed evidence: `docs/LIVE_GAP_REPORT.md`, `docs/LIVE_WORKFLOWS.md`; local screenshots/transcripts
+  in `.workbuddy-ai/tmp/`. Final verification: **77 passed, 4 skipped in 33.23 s** and frontend production
+  build passes. The added skips are honest external limits (GitHub unauthenticated rate limit, Google
+  OAuth). Gmail OAuth, SMTP, paid models and an external WORM anchor remain blocked or deliberately out
+  of scope; no independent security audit was performed.

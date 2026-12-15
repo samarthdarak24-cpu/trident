@@ -67,11 +67,11 @@ function Sparkline({ values = [], stroke = '#C4421B', id = 'spark' }) {
 
 function FloatCard({ icon: Icon, label, value, tone, className = '', delay = '0s' }) {
   return (
-    <div className={`float-slow absolute z-10 flex items-center gap-2.5 rounded-2xl border border-white/80 bg-white/90 px-3 py-2 shadow-[0_14px_34px_-16px_rgba(16,24,40,.35)] backdrop-blur dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest/95 ${className}`} style={{ animationDelay: delay }}>
-      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={16} /></span>
+    <div className={`float-slow absolute z-10 flex items-center gap-2 rounded-2xl border border-white/80 bg-white/90 px-2.5 py-1.5 shadow-[0_14px_34px_-16px_rgba(16,24,40,.35)] backdrop-blur dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest/95 ${className}`} style={{ animationDelay: delay }}>
+      <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={15} /></span>
       <span className="leading-tight">
-        <span className="block text-[9.5px] font-label uppercase tracking-[.08em] text-light-on-surface-variant dark:text-dark-on-surface-variant">{label}</span>
-        <span className="block whitespace-nowrap font-label text-label-md text-light-on-surface dark:text-dark-on-surface">{value}</span>
+        <span className="block text-[9px] font-label uppercase tracking-[.08em] text-light-on-surface-variant dark:text-dark-on-surface-variant">{label}</span>
+        <span className="block whitespace-nowrap font-label text-label-sm text-light-on-surface dark:text-dark-on-surface">{value}</span>
       </span>
     </div>
   );
@@ -79,7 +79,7 @@ function FloatCard({ icon: Icon, label, value, tone, className = '', delay = '0s
 
 function GatewayOrbit({ agents, policies, events, pending }) {
   return (
-    <div className="relative mx-auto hidden h-[270px] w-full max-w-[360px] md:block" aria-hidden="true">
+    <div className="relative mx-auto hidden h-[270px] w-full max-w-[400px] lg:block" aria-hidden="true">
       <svg className="absolute inset-0 h-full w-full" viewBox="0 0 360 270" fill="none">
         <defs>
           <linearGradient id="orbitLine" x1="0" y1="0" x2="1" y2="1">
@@ -282,7 +282,7 @@ export default function Overview() {
       <div aria-hidden className="pointer-events-none absolute -left-20 -top-24 h-64 w-64 rounded-full bg-[#FFD9CC] opacity-60 blur-3xl drift-a dark:bg-[#7C2D12] dark:opacity-25" />
       <div aria-hidden className="pointer-events-none absolute -bottom-24 right-4 h-64 w-64 rounded-full bg-[#C9F0FF] opacity-50 blur-3xl drift-b dark:bg-[#0E4A5C] dark:opacity-30" />
       <div aria-hidden className="pointer-events-none absolute right-1/3 top-0 h-40 w-40 rounded-full bg-[#E9DDFF] opacity-40 blur-3xl dark:bg-[#4C1D95] dark:opacity-20" />
-      <div className="relative grid items-center gap-6 p-6 sm:p-8 md:grid-cols-[1.15fr_.85fr]">
+      <div className="relative grid items-center gap-6 p-6 sm:p-8 lg:grid-cols-[1.1fr_.9fr]">
         <div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="chip border border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />Gateway active</span>
@@ -358,8 +358,8 @@ export default function Overview() {
     </div>
 
     {/* Chart + mix */}
-    <div className="grid items-stretch gap-4 lg:grid-cols-12">
-      <motion.article {...fadeUp} transition={{ delay: .08 }} className="card flex flex-col gap-4 p-card-pad lg:col-span-8">
+    <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-12">
+      <motion.article {...fadeUp} transition={{ delay: .08 }} className="card flex min-w-0 flex-col gap-4 p-card-pad lg:col-span-8">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-title text-title-lg">Actions over time</h2>
@@ -371,7 +371,7 @@ export default function Overview() {
         <p className="flex items-center gap-1.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Eye size={13} />Seeded demo history plus live gateway decisions.</p>
       </motion.article>
 
-      <motion.article {...fadeUp} transition={{ delay: .12 }} className="card flex flex-col gap-4 p-card-pad lg:col-span-4">
+      <motion.article {...fadeUp} transition={{ delay: .12 }} className="card flex min-w-0 flex-col gap-4 p-card-pad lg:col-span-4">
         <header>
           <h2 className="font-title text-title-lg">Decision mix</h2>
           <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Where all recorded actions landed.</p>
@@ -381,8 +381,8 @@ export default function Overview() {
     </div>
 
     {/* Attention + agents */}
-    <div className="grid items-start gap-4 lg:grid-cols-12">
-      <motion.article {...fadeUp} transition={{ delay: .1 }} className={`flex flex-col gap-4 rounded-2xl border p-5 lg:col-span-5 ${pending > 0 ? 'border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:border-amber-800/50 dark:from-amber-950/30 dark:to-dark-surface-container-lowest' : 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-800/50 dark:from-emerald-950/25 dark:to-dark-surface-container-lowest'}`}>
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      <motion.article {...fadeUp} transition={{ delay: .1 }} className={`flex min-w-0 flex-col gap-4 rounded-2xl border p-5 lg:col-span-5 ${pending > 0 ? 'border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:border-amber-800/50 dark:from-amber-950/30 dark:to-dark-surface-container-lowest' : 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-800/50 dark:from-emerald-950/25 dark:to-dark-surface-container-lowest'}`}>
         <header className="flex items-center gap-3">
           <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${pending > 0 ? 'bg-[#FEF3C7] text-[#B45309] dark:bg-[#3B2A0A] dark:text-[#FCD34D]' : 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'}`}>
             {pending > 0 ? <Hourglass size={20} /> : <CheckCircle2 size={20} />}
@@ -418,7 +418,7 @@ export default function Overview() {
         </>}
       </motion.article>
 
-      <motion.article {...fadeUp} transition={{ delay: .14 }} className="card flex flex-col gap-4 p-card-pad lg:col-span-7">
+      <motion.article {...fadeUp} transition={{ delay: .14 }} className="card flex min-w-0 flex-col gap-4 p-card-pad lg:col-span-7">
         <header className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-title text-title-lg">Your AI agents</h2>

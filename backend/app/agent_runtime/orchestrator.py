@@ -43,11 +43,19 @@ def create_run(db: DbSession, *, user, instruction: str, agent_name: str = "AIGu
         if existing:
             return existing
     from app.platform_security import org_id
+    from app.provider_manager import resolve_selection
+    selection = resolve_selection(db, org_id(user))
+    if selection:
+        initial_mode = selection.provider
+    elif settings.gemini_configured and settings.environment != "test":
+        initial_mode = "gemini"
+    else:
+        initial_mode = "sandbox"
     run = AgentRun(
         id=uid("run-"), organization_id=org_id(user), user_id=user.id,
         agent_name=agent_name, instruction=instruction, state=life.CREATED,
         environment=environment, idempotency_key=idempotency_key,
-        model_mode="gemini" if settings.gemini_configured else "sandbox",
+        model_mode=initial_mode,
         created_at=now(), updated_at=now(),
     )
     db.add(run)
@@ -80,12 +88,20 @@ def _receipt(db: DbSession, run: AgentRun, call: ToolCall, *, result: dict | Non
     if decision == "ALLOW" and result is not None:
         verify_fn = verification_for(call.tool_name, run.organization_id)
         if verify_fn:
+            from app.tools.dynamic import reset_organization, set_organization
+            tok = set_organization(run.organization_id)
             try:
                 verification = retry_call(lambda: verify_fn(call.arguments, result), attempts=2)
                 verification = verification[0] if isinstance(verification, tuple) else verification
             except Exception as exc:
                 verification = {"status": "failed", "method": "re-fetch", "detail": {"error": str(exc)[:300]}}
-        ref = result.get("html_url") or result.get("full_name") or result.get("ticket_id") or result.get("id")
+            finally:
+                reset_organization(tok)
+        readme = result.get("readme") if isinstance(result.get("readme"), dict) else {}
+        selected = result.get("selected") if isinstance(result.get("selected"), dict) else {}
+        ref = (result.get("html_url") or result.get("full_name") or result.get("ticket_id")
+               or (readme or {}).get("html_url") or (selected or {}).get("html_url")
+               or (selected or {}).get("full_name") or result.get("id"))
         provider_reference = str(ref or "")[:255]
     receipt = ExecutionReceipt(
         id=uid("rcp-"), organization_id=run.organization_id, run_id=run.id,
@@ -121,8 +137,26 @@ def _finalize(db: DbSession, run: AgentRun, state: str, summary_steps: list[dict
         life.transition(db, run, life.VERIFYING, event_type=VERIFICATION_STARTED, data={"steps": len(summary_steps)})
     life.transition(db, run, state)
     if state == life.COMPLETED:
-        from app.ai_agents.gemini_adapter import gemini_adapter
-        run.final_answer = gemini_adapter.final_answer(instruction=run.instruction, steps=summary_steps, state=state)[:4000]
+        from app.provider_manager import accumulate_run_usage, generate_final_response
+        response = generate_final_response(
+            db, organization_id=run.organization_id, instruction=run.instruction,
+            steps=summary_steps, state=state,
+        )
+        run.final_answer = (response.get("text") or "")[:4000]
+        token_usage = dict(run.token_usage or {})
+        token_usage["final_response"] = {
+            "mode": response.get("mode"), "provider": response.get("provider"),
+            "model": response.get("model"), "error": response.get("error", ""),
+        }
+        run.token_usage = token_usage
+        if response.get("usage"):
+            accumulate_run_usage(
+                run, phase="final", provider=response.get("provider") or "",
+                model=response.get("model") or "", usage=response.get("usage") or {},
+            )
+        if response.get("error"):
+            emit_event(db, run=run, event_type=NOTE,
+                       data={"note": f"Live final response failed; labelled local summary shown: {response['error']}"})
         emit_event(db, run=run, event_type=VERIFICATION_RESULT, data={"status": "verified", "steps": len(summary_steps)})
         remember_task(db, organization_id=run.organization_id, run_id=run.id,
                       key=run.instruction[:120], content={

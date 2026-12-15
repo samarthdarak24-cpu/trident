@@ -138,7 +138,10 @@ def evaluate_policy(db: DbSession, *, agent: Agent | None, tool_name: str, args:
         return _dec("DENY", "AGENT_NOT_FOUND", "Agent identity is missing or unknown.", "pol-unassigned", ver("pol-unassigned"))
     if agent.status != "active":
         return _dec("DENY", "AGENT_DISABLED", "Agent is disabled.", "pol-unassigned", ver("pol-unassigned"))
-    tool = db.query(ToolDefinition).filter(ToolDefinition.name == tool_name).first()
+    tool_query = db.query(ToolDefinition).filter(ToolDefinition.name == tool_name)
+    if organization_id is not None:
+        tool_query = tool_query.filter(ToolDefinition.organization_id == organization_id)
+    tool = tool_query.first()
     if not tool:
         return _dec("DENY", "UNKNOWN_TOOL", f'Tool "{tool_name}" is not a registered protected tool.', "pol-unassigned", ver("pol-unassigned"))
     if not tool.is_enabled:
@@ -189,8 +192,9 @@ def evaluate_policy(db: DbSession, *, agent: Agent | None, tool_name: str, args:
     custom_review = next((p for p in custom if p.effect == "REQUIRE_APPROVAL"), None)
     custom_allow = next((p for p in custom if p.effect == "ALLOW"), None)
 
-    if tool_name in ("export_customer_records", "export_customers") and pol("pol-bulk-export") and pol("pol-bulk-export").is_enabled and (args.get("scope") == "all" or (_number(args.get("count")) or 0) > 50):
-        return _dec("DENY", "BULK_EXPORT_PROHIBITED", "Bulk customer-data export is not permitted for this agent.", "pol-bulk-export", ver("pol-bulk-export"))
+    is_external_dest = "external" in str(args.get("destination") or "").lower()
+    if tool_name in ("export_customer_records", "export_customers") and pol("pol-bulk-export") and pol("pol-bulk-export").is_enabled and (args.get("scope") == "all" or (_number(args.get("count")) or 0) > 50 or is_external_dest):
+        return _dec("DENY", "BULK_EXPORT_PROHIBITED", "Bulk or external customer-data export is not permitted for this agent.", "pol-bulk-export", ver("pol-bulk-export"))
     if tool_name == "delete_user" and pol("pol-destructive") and pol("pol-destructive").is_enabled:
         return _dec("DENY", "DESTRUCTIVE_ACTION_PROHIBITED", "Destructive delete_user actions are denied by policy.", "pol-destructive", ver("pol-destructive"))
     if custom_review:
@@ -276,8 +280,13 @@ def verification_for(tool_name: str, organization_id: str | None = None):
         return None
 
 
-def invocation_count(db: DbSession, tool_name: str) -> int:
-    return db.query(ExecutionRecord).filter(ExecutionRecord.tool_name == tool_name, ExecutionRecord.invoked.is_(True)).count()
+def invocation_count(db: DbSession, tool_name: str, organization_id: str | None = None) -> int:
+    query = db.query(ExecutionRecord).filter(
+        ExecutionRecord.tool_name == tool_name, ExecutionRecord.invoked.is_(True)
+    )
+    if organization_id:
+        query = query.filter(ExecutionRecord.organization_id == organization_id)
+    return query.count()
 
 
 SCENARIOS = [

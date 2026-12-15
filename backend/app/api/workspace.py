@@ -74,11 +74,13 @@ def workspace_status(user: User = Depends(get_current_user), db: DbSession = Dep
         ),
         "agents": [
             {"name": a.name, "status": a.status, "description": a.description}
-            for a in db.query(Agent).order_by(Agent.name).all()
+            for a in db.query(Agent).filter(Agent.organization_id == org_id(user)).order_by(Agent.name).all()
         ],
         "tools": [
             {"name": t.name, "description": t.description, "sensitivity": t.sensitivity}
-            for t in db.query(ToolDefinition).filter(ToolDefinition.is_enabled.is_(True)).order_by(ToolDefinition.name).all()
+            for t in db.query(ToolDefinition).filter(
+                ToolDefinition.organization_id == org_id(user), ToolDefinition.is_enabled.is_(True)
+            ).order_by(ToolDefinition.name).all()
         ],
         "threads": db.query(AgentThread).filter(AgentThread.user_id == user.id).count(),
         "emails":     db.query(SimulatedEmail).filter(SimulatedEmail.organization_id == org_id(user)).count(),
@@ -102,8 +104,12 @@ def list_threads(user: User = Depends(get_current_user), db: DbSession = Depends
 
 
 @router.post("/threads", status_code=201)
-def create_thread(body: ThreadIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    agent = db.query(Agent).filter(Agent.name == (body.agent or "WorkspaceBot")).first()
+def create_thread(body: ThreadIn, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    from app.platform_security import require_capability
+    require_capability(user, "run_tasks")
+    agent = db.query(Agent).filter(
+        Agent.organization_id == org_id(user), Agent.name == (body.agent or "WorkspaceBot")
+    ).first()
     if not agent:
         raise ApiError(400, f'Agent "{body.agent}" is not registered. Choose a registered identity.')
     created = now()
@@ -135,7 +141,9 @@ def patch_thread(thread_id: str, body: ThreadPatch, user: User = Depends(require
     if body.title is not None:
         thread.title = body.title.strip()[:160] or thread.title
     if body.agent is not None:
-        agent = db.query(Agent).filter(Agent.name == body.agent).first()
+        agent = db.query(Agent).filter(
+            Agent.organization_id == org_id(user), Agent.name == body.agent
+        ).first()
         if not agent:
             raise ApiError(400, f'Agent "{body.agent}" is not registered.')
         thread.agent_name = agent.name

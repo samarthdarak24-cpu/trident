@@ -1,0 +1,27 @@
+...F..................................s................................. [ 86%]
+...........                                                              [100%]
+================================== FAILURES ===================================
+____________________ test_public_demo_gateway_is_read_only ____________________
+
+anon = <starlette.testclient.TestClient object at 0x000001E209ABE600>
+
+    def test_public_demo_gateway_is_read_only(anon):
+        """TC-10/C4: the public preview must not be an unauthenticated execution bypass."""
+>       before_ticket = tool_count(anon, "get_ticket")
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+backend\tests\test_api.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+client = <starlette.testclient.TestClient object at 0x000001E209ABE600>
+tool = 'get_ticket'
+
+    def tool_count(client: TestClient, tool: str) -> int:
+>       return client.get(f"{API}/system/health").json()["tools"].get(tool, 0)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       KeyError: 'tools'
+
+backend\tests\test_api.py:67: KeyError
+=========================== short test summary info ===========================
+FAILED backend\tests\test_api.py::test_public_demo_gateway_is_read_only - Key...
+1 failed, 81 passed, 1 skipped in 96.44s (0:01:36)

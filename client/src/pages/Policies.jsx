@@ -37,7 +37,7 @@ const PRESET_ARGS = {
 
 export default function Policies() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
   const { data, err, loading, reload } = useLoad(() => Promise.all([api.policies(), api.agents(), api.tools()]).then(([policies, agents, tools]) => ({ policies, agents, tools })));
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('ALL');

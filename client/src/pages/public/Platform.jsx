@@ -171,7 +171,7 @@ export default function Platform() {
         <p className="max-w-lg text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">The console exposes the same policies, tools, approvals and audit records this page describes. Nothing is mocked at the API boundary.</p>
         <div className="flex flex-wrap justify-center gap-2.5">
           <Link to="/login" className="btn-dark"><Play size={16} />Open the demo<ArrowRight size={16} /></Link>
-          <Link to="/pricing" className="btn-ghost">Deployment options</Link>
+          <Link to="/faq" className="btn-ghost">Read the FAQ</Link>
         </div>
       </motion.div>
     </section>

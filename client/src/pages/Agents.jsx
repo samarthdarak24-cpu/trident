@@ -38,7 +38,7 @@ const STATUS_CHIP = {
 
 export default function Agents() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
   const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests(), api.agentIntegrations().catch(() => null)]).then(([agents, tools, reqs, integrations]) => ({ agents, tools, reqs: reqs.items || [], integrations })));
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('ALL');

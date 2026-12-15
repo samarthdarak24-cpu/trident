@@ -151,3 +151,10 @@ curl -b cookies.txt -X POST http://localhost:9000/api/v1/evaluations/reset
 The evaluator proves governance, planning, authorization, verification and evidence capture. It does **not** prove
 a live Gemini run without a key, real email delivery, Slack/Google/CRM integration, browser automation, or an
 independent security audit.
+
+
+## Multi-provider labels (2026-12-15)
+
+Evaluator evidence now reports `provider`, `model`, `provider_mode` and uses these labels:
+`LIVE PROVIDER`, `LOCAL MODEL`, `SANDBOX`, `DISCONNECTED`, `BLOCKED BY CREDENTIALS`, `CONFIGURED BUT NOT TESTED`.
+A provider is only labelled live after a persisted `connected_tested` provider test.

@@ -82,7 +82,7 @@ Conditions support equality and `{"gt|gte|lt|lte": n}`, `{"in": [...]}`, `{"cont
 
 | Method | Path | Roles | Purpose |
 |---|---|---|---|
-| POST | `/gateway/demo` | public, rate-limited | Landing-page demonstration |
+| POST | `/gateway/demo` | public | Evaluation-only preview: returns the deterministic decision and read-only counters; no request, approval, audit row or tool invocation is created |
 | POST | `/gateway/evaluate` | admin, analyst | Dry-run; stores nothing, invokes nothing |
 | POST | `/gateway/execute` | admin | Enforce + execute; accepts `idempotency_key` |
 | GET | `/action-requests` | any | Filterable feed (`q, decision, agent, tool, offset, limit`) |

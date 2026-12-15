@@ -1,6 +1,6 @@
 # REMAINING WORK — EVIDENCE-BASED AUDIT
 
-Date: 2026-12-14. Scope: the existing FastAPI + React AIGuard platform. No rebuild. This checklist was produced by
+Date: 2026-12-15 (final live-verification update). Scope: the existing FastAPI + React AIGuard platform. No rebuild. This checklist was produced by
 reading `FINAL_REPORT.md`, `IMPLEMENTATION_PLAN.md`, `AGENT_ARCHITECTURE.md`, `AGENT_RUNTIME.md`,
 `MCP_INTEGRATIONS.md`, `SECURITY.md`, `EVALUATOR_GUIDE.md`, `DEPLOYMENT.md`, and the corresponding implementation.
 
@@ -8,14 +8,17 @@ reading `FINAL_REPORT.md`, `IMPLEMENTATION_PLAN.md`, `AGENT_ARCHITECTURE.md`, `A
 
 | Item | Observed |
 |---|---|
-| `GEMINI_API_KEY` | absent |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` / `GOOGLE_REFRESH_TOKEN` | absent |
-| `GITHUB_TOKEN` | absent (public API still works) |
-| `MCP_SERVER_COMMAND` | absent |
-| `ENCRYPTION_KEY` / `ANCHOR_KEY` | absent (dev fallback key in use) |
+| `GEMINI_API_KEY` | present in process config (structured probes rate-limited 429/504 free tier; final journey uses OpenRouter) |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | absent — Gmail OAuth blocked |
+| `GOOGLE_REDIRECT_URI` | present locally (value not printed); `GOOGLE_API_KEY` present but is **not** OAuth |
+| `GITHUB_TOKEN` | absent (public API works within unauthenticated limits: core 60/hour, search 10/min) |
+| `MCP_SERVER_COMMAND` | set locally to the repository demo server with an exact `MCP_ALLOWED_COMMANDS` entry |
+| `ENCRYPTION_KEY` / `ANCHOR_KEY` | configured locally (44/64 chars) |
 | `SMTP_HOST` | absent |
-| Python modules | `google-genai`, `google-auth`, `mcp`, `cryptography`, `httpx` present; `googleapiclient` absent; Playwright Python absent in `.venv-agt` |
-| Browser | Google Chrome 158 launches headlessly and rendered a DOM probe; Playwright Python still needs installing. Older Application Control blocker did **not** prevent this probe |
+| `OPENROUTER_API_KEY` | present; tenant-selected `openrouter/free` live-verified `connected_tested`, `FREE_ONLY_MODE=true` |
+| Ollama | 0.40.22 running locally; `qwen3.5:4b` (3.3 GB) installed and live-verified via UI run `run-3fa80f42`; generation latency seconds–tens of seconds on this laptop |
+| Python modules | `google-genai`, `google-auth`, `mcp`, `cryptography`, `httpx`, Playwright present in `.venv-agt`; `googleapiclient` absent; OPA binary absent from PATH |
+| Browser | Google Chrome 158 launches headlessly and drove the real UI journey (login → providers → agent runs); Playwright installed in `.venv-agt` |
 
 Absence of a variable is a genuine external dependency, not a reason to fake a connection.
 
@@ -23,11 +26,13 @@ Absence of a variable is a genuine external dependency, not a reason to fake a c
 
 | Capability | Evidence |
 |---|---|
-| Auth, registration, tenants, roles, approvals, audit chain | 48 backend tests pass; tenant-isolation regression included |
-| GitHub public REST tools | Real API calls, re-fetch verification, receipts and evidence in tests |
+| Auth, registration, tenants, roles, approvals, audit chain | **84 backend tests passed, 1 skipped** (final full suite); tenant-isolation regressions included |
+| GitHub public REST tools + live OpenRouter planning | Real calls end-to-end in the browser: fresh UI task `run-cb3fa77a` COMPLETED (`openrouter/free`, live final answer, verified receipt, 6336 tokens, cost 0); API run `run-f01493d3`; honest rate-limit failure `run-4cf46485` |
+| Governed MCP execution (local demo server) | Direct-gateway deny/allow/revoke with invocation deltas 0/+1/0 (`req-18e87939`/`req-4ffeaac4`/`req-94ff8125`); live-planner run `run-eaa371df` verified receipt |
 | Agent lifecycle, sandbox planner, plan validation, retries, cancellation, recovery | Unit/integration tests and persisted run events |
 | Approval-bound execution | Pause, approve once, reject, replay `409` tested |
-| SSE audit and run event tails | Persisted rows, `Last-Event-ID`, heartbeats; reconnection logic present, dedicated reconnect test still to add |
+| SSE audit and run event tails | Persisted rows, `Last-Event-ID` replay verified (`run-cb3fa77a`: ready frame `head:17`, `replayed_from:16`, then event 17; `ag_ui_compliant:false`) |
+| Tenant-scoped gateway/reads/aggregates/catalogue/health | `/gateway/execute|evaluate`, action-request reads, audit verify/anchor/list, reports, dashboard aggregates, `/tools` + `/agents` (registry), `/integrations`, `/workspace` lists and `/system/health` all filter by the caller's org (derived server-side from the session); public health is service-only. Regressions: `test_gateway_execute_is_tenant_scoped`, `test_action_request_read_is_tenant_scoped`, `test_dashboard_reports_and_audit_are_tenant_scoped`, `test_tools_integrations_workspace_are_tenant_scoped`, `test_public_health_discloses_no_tenant_data` |
 | Evaluator workspace | Isolated tenant, 5 scenarios, custom tasks, history, reset tested |
 | Frontend build | Vite production build passes |
 | Chrome headless launch | `--headless=new --dump-dom` rendered real DOM |
@@ -49,19 +54,28 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
 
 ## 4. Implemented but not live-tested
 
-* Gemini adapter: `generate_plan`, structured JSON parsing and `final_answer` are implemented; no key exists, so no
-  real request was sent. Plan parser has unit coverage.
-* MCP Python SDK discovery: tested against a local server; no invocation or admin approval workflow exists.
+* Gemini adapter: `generate_plan`, structured JSON parsing and `final_answer` are implemented; the key is present
+  but structured live probes were rate-limited (429/504 free tier), so no live Gemini plan is claimed. The verified
+  live planner is the tenant-selected OpenRouter provider. Plan parser has unit coverage.
+* MCP Python SDK discovery **and** governed execution: live-tested only against the repository's local demo server
+  (discovery, approval, ALLOW/DENY proof, receipts). No third-party SaaS MCP server has been connected.
 * Optional OpenTelemetry spans and webhook HMAC helper: code present, no live exporter/receiver test.
-* `recover_stale_runs()`: implemented, no restart-during-long-task workflow test yet.
+* `recover_stale_runs()`: implemented and test-covered; no OS-level kill during an active multi-step network task.
+* `browser_fill_form`: implemented behind approval; not live-tested.
+* Resend: adapter implemented; no verified sender/recipient, so no delivery is claimed.
 
 ## 5. Disconnected placeholders
 
-* Google Workspace / Gmail: provider row and status text exist; no OAuth flow, token storage or Gmail tools.
-* Slack: provider row only.
-* MCP tools: status/discovery only; approved execution is missing.
-* Browser tool: adapter exists but is not registered unless `ENABLE_BROWSER=true`; Playwright Python missing.
-* Email delivery service, external secret manager, external WORM audit anchor: not configured.
+* Google Workspace / Gmail: OAuth start/callback, encrypted token storage and Gmail tools are implemented;
+  live consent/read/search/draft/send remains **BLOCKED BY CREDENTIALS** (no client id/secret, no test account).
+  The Gmail integration test skips cleanly until credentials exist.
+* Slack: provider row only; not implemented.
+* MCP tools: discovery + admin-approved governed execution implemented and live-tested against the local demo
+  server only.
+* Browser tool: adapter exists but is not registered unless `ENABLE_BROWSER=true`.
+* Email delivery service (SMTP/Resend verification), external secret manager, external WORM audit anchor: not configured.
+* Tool catalogue/assignment surfaces (`/tools`, `/agents`, `/integrations`, `/workspace` lists) and
+  `/system/health` are tenant-scoped as of 2026-12-15; public health returns service checks only.
 
 ## 6. External credentials required
 
@@ -93,6 +107,28 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
    `RUN_CREATED`, `TOOL_CALL`, `TOOL_RESULT`, `eventId`, `sequence`, `data`. It must be documented as
    **AIGuard custom SSE**, not claimed as full AG-UI compliance.
 10. No independent security review/penetration test; do not claim one.
+11. FIXED 2026-12-15: `/tools`, `/agents`, `/integrations`, `/workspace` catalogue/status lists and
+    `/system/health` were global. They are now tenant-scoped by the session principal (org derived
+    server-side, never from caller input); public health returns service-level checks only, while
+    authenticated callers see only their own tenant's counts/invocations. Regression:
+    `test_tools_integrations_workspace_are_tenant_scoped` + `test_public_health_discloses_no_tenant_data`.
+12. FIXED 2026-12-15 (audit): SQLite write lock held across provider network calls caused concurrent
+    `database is locked` 500s. `build_plan`/`generate_final_response` commit before provider calls;
+    busy timeout 30 s. **Restart the backend to apply live** (the running 9010 process predates it).
+    Note: long provider calls still occupy a request thread; MOVE to Postgres for concurrent write load.
+
+## Limitations classification (2026-12-15)
+
+| Limitation | Class | Needed now? | Safest minimal approach | Verification |
+|---|---|---|---|---|
+| Official AG-UI 1.0 compatibility | Optional interoperability | No — custom SSE works and is honestly labelled `ag_ui_compliant:false` | Keep custom SSE; add a spec-tested AG-UI adapter only if a client/judging requirement demands it | Test against the official AG-UI spec before any compliance claim |
+| Gmail OAuth + real send | Credential-dependent | No for the core demo (simulator clearly labelled) | Configure OAuth client + dedicated test account; least-privilege scopes; approval bound to exact recipient/subject/body/action | Callback + encrypted-token check, real read/search/draft, provider message ID |
+| GitHub API rate limits (no `GITHUB_TOKEN`) | Operational | No — public API works within limits | Honest failure + Retry (already); set `GITHUB_TOKEN` to raise limits; OpenRouter 429s similarly surface explicitly with no paid fallback | Rate-limited run fails honestly (`run-4cf46485`); successful runs after reset |
+| OPA adapter | Deferred | No — native evaluator is authoritative; OPA binary absent | Document Rego mapping only; never claim OPA decisions | Install binary + adapter tests before enabling |
+| OS-kill recovery during active run | Deferred (chaos test) | No for demo | Stale-run recovery already test-covered; run a kill test in staging | Kill backend mid-run; assert no duplicate execution after restart |
+| Frontend bundle >500 kB warning | Deferred (performance) | No | Code-split later if needed; build passes | Build size check after splitting |
+| External tamper-resistant audit anchoring | Infrastructure | No for local demo | In-DB signed anchors exist; ship anchors to WORM/object-lock storage in production | Verify anchor chain after external anchoring |
+| OpenRouter free-model 429 | Operational (not a code defect) | No | Explicit UI error + retry; never auto-switch to a paid model (`FREE_ONLY_MODE`) | Provider page shows rate-limit state honestly |
 
 ## 8. Work checklist (updated after implementation pass)
 
@@ -100,7 +136,7 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
 |---|---|---|
 | 1 | Audit and this checklist | DONE |
 | 2 | Honest AI provider status page (connected+tested / configured untested / disconnected / auth failure / rate limit / unavailable / sandbox) | IMPLEMENTED (`/app/providers`, `/providers`); tested in sandbox/disconnected states |
-| 3 | Gemini live configuration instructions + credential-gated live test | IMPLEMENTED; live test BLOCKED BY CREDENTIALS (`GEMINI_API_KEY` absent) |
+| 3 | Gemini live configuration instructions + credential-gated live test | IMPLEMENTED; structured probes RATE-LIMITED (429/504 free tier) — live Gemini plan not claimed; verified live planner is OpenRouter |
 | 4 | Google OAuth connect/callback/refresh/revoke/disconnect + encrypted tokens | IMPLEMENTED; live consent/refresh BLOCKED BY CREDENTIALS |
 | 5 | Gmail tools: list/get/search/create draft/send + approval-bound send + provider verification | IMPLEMENTED (official REST, approval policy, re-fetch verification); live delivery BLOCKED BY CREDENTIALS |
 | 6 | MCP server allowlist, discovery persistence, admin tool approval, governed execution, receipts | IMPLEMENTED AND LIVE-TESTED against local MCP server |
@@ -109,11 +145,26 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
 | 9 | Event protocol documentation + reconnection test | DONE (`docs/EVENT_PROTOCOL.md`, reconnect test passes) |
 | 10 | Playwright install, safe browser launch proof, screenshots/logs | IMPLEMENTED AND LIVE-TESTED with system Chrome 158 (probe + example.com extraction/screenshot) |
 | 11 | Production secret/evaluator/demo/CORS hardening and revocation | IMPLEMENTED (startup guard, logout-all, password-change revocation, SMTP, retention script) |
-| 12 | Integration tests marked `integration`; live workflow checklist with BLOCKED markers | DONE (`docs/LIVE_WORKFLOWS.md`, 65 passed / 1 skipped) |
+| 12 | Integration tests marked `integration`; live workflow checklist with BLOCKED markers | DONE (`docs/LIVE_WORKFLOWS.md` final-code section; full suite **84 passed / 1 skipped**, Gmail test skips cleanly without credentials) |
 | 13 | Final report with required per-feature statuses | DONE (`docs/FINAL_REPORT.md`) |
 
 ## Do not claim
 
-No live Gemini run, Gmail delivery, OAuth token refresh, MCP execution or Playwright browser automation may be
-reported as tested until the corresponding credential/config probe and live test actually pass. Synthetic sandbox
-results must never be presented as real company operations.
+No live Gemini structured plan, Gmail delivery, OAuth token refresh, Resend/SMTP delivery, OPA decision or
+official AG-UI 1.0 compliance may be reported as tested until the corresponding credential/config probe and
+live test actually pass. MCP execution is live-tested **only** against the repository's local demo server.
+Synthetic sandbox results must never be presented as real company operations.
+
+---
+
+## Update — 2026-12-15 ordered live verification
+
+Verified in this order (details and timestamps in `docs/LIVE_WORKFLOWS.md`):
+
+1. **Provider UI test** — OpenRouter `openrouter/free` returned `connected_tested` from the website with a persisted live test (`checked_at=2026-12-15T11:56:12.803Z`); `FREE_ONLY_MODE=true`.
+2. **GitHub task via UI** — `run-cc2d58ef` COMPLETED: live OpenRouter plan → `github_research_readme` `ALLOW / WITHIN_ASSIGNED_SCOPE` → real GitHub README → `verified` receipt → grounded live final answer (6183 tokens, cost 0, 11690 ms).
+3. **Policy enforcement** — approved `echo_ticket` executed through the gateway (`run-bf6008f7`); unapproved `customer_lookup` denied `UNKNOWN_TOOL` (audit #79, zero invocations); revoked `echo_ticket` denied `TOOL_DISABLED` (audit #80, zero invocations) and a live-model run naming it failed without execution (`run-6f743ced`). Tool restored afterwards.
+4. **Live UI events** — ordered 13-event lifecycle observed; deep link `/app/runs?run=run-96b3b789`; hard refresh and Reconnect kept exactly 13 persisted events (no duplicates); SSE replay `?last=10` returned only 11–13. Custom SSE only; no AG-UI 1.0 claim.
+5. **Gmail** — still **BLOCKED BY CREDENTIALS** (`google_workspace` `disconnected`; OAuth start returns the exact missing-variable message). Scopes `gmail.readonly` + `gmail.compose` are configured; setup steps are in `docs/PROVIDER_CONFIGURATION.md` and `docs/LIVE_WORKFLOWS.md`. No simulated delivery is presented as Gmail.
+
+No new implementation gaps were found in this pass; no paid fallback, fabricated event or fake success was used.

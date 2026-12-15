@@ -179,11 +179,18 @@ def test_live_google_oauth_start_when_configured(client):
 
 def test_mcp_discovery_approval_and_governed_execution(client, monkeypatch):
     new_company(client, "mcplive")
+    from app.ai_agents import mcp_adapter as mcp_module
     from app.ai_agents.mcp_adapter import mcp_adapter
 
     original = mcp_adapter.command
     server = Path(__file__).resolve().parents[1] / "mcp_demo_server.py"
-    mcp_adapter.command = f"{sys.executable} {server.as_posix()}"
+    test_command = f"{sys.executable} {server.as_posix()}"
+    # Deterministic allowlist for the repository's demo server, independent of local .env config.
+    monkeypatch.setattr(
+        mcp_module, "settings",
+        SimpleNamespace(mcp_server_command=test_command, mcp_allowed_commands=(test_command,)),
+    )
+    mcp_adapter.command = test_command
     try:
         discovered = client.post(f"{API}/connectors/mcp/discover")
         assert discovered.status_code == 200, discovered.text
@@ -319,6 +326,51 @@ def test_stale_run_recovery_does_not_reexecute(client):
         assert run.state == "FAILED"
         assert "NOT retried" in run.error
         assert db.query(ExecutionRecord).filter(ExecutionRecord.organization_id == org).count() == 0
+
+
+def test_stale_planning_and_created_runs_recovered_fresh_and_waiting_untouched(client):
+    from datetime import datetime, timedelta, timezone
+
+    from app.agent_runtime.reliability import recover_stale_runs
+    from app.models import AuditEvent
+
+    body = new_company(client, "recover2")
+    org = body["organization"]["id"]
+    old = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    fresh = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+    def _mk(suffix, state, stamp):
+        return AgentRun(
+            id=f"run-{suffix}-{uuid.uuid4().hex[:8]}", organization_id=org, user_id=body["user"]["id"],
+            agent_name="AIGuardAgent", instruction="Stale recovery probe", state=state,
+            plan={"steps": []}, final_answer="", error="", model_mode="sandbox", environment="production",
+            token_usage={}, cost_estimate=0, attempt=1, created_at=stamp, updated_at=stamp,
+            started_at=stamp if state != "CREATED" else None,
+        )
+
+    with SessionLocal() as db:
+        stale_planning = _mk("staleplan", "PLANNING", old)
+        stale_created = _mk("stalecreated", "CREATED", old)
+        live_planning = _mk("liveplan", "PLANNING", fresh)
+        waiting = _mk("waiting", "WAITING_FOR_APPROVAL", old)
+        db.add_all([stale_planning, stale_created, live_planning, waiting])
+        db.commit()
+        changed = recover_stale_runs(db)
+        assert changed >= 2
+        for run in (stale_planning, stale_created):
+            db.refresh(run)
+            assert run.state == "FAILED"
+            assert "Recovered stale run" in run.error and "NOT retried" in run.error
+            assert run.duration_ms is not None and run.duration_ms > 0
+            assert run.completed_at
+        db.refresh(live_planning)
+        assert live_planning.state == "PLANNING"
+        db.refresh(waiting)
+        assert waiting.state == "WAITING_FOR_APPROVAL"
+        recovered = db.query(AuditEvent).filter(
+            AuditEvent.organization_id == org, AuditEvent.event_type == "run.recovered"
+        ).count()
+        assert recovered >= 2
 
 
 def test_refresh_requires_stored_refresh_token():

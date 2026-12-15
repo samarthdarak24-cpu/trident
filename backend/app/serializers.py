@@ -19,10 +19,16 @@ def agent_dict(agent: Agent) -> dict:
     }
 
 
-def tool_dict(db: DbSession, tool: ToolDefinition) -> dict:
+def tool_dict(db: DbSession, tool: ToolDefinition, organization_id: str | None = None) -> dict:
+    # Tenant-scoped by default: a tool's assignees and invocation total must
+    # never include another organization's agents or executions.
+    effective_org = organization_id or tool.organization_id
+    agent_query = db.query(Agent)
+    if effective_org:
+        agent_query = agent_query.filter(Agent.organization_id == effective_org)
     assigned = [
         a.name
-        for a in db.query(Agent).all()
+        for a in agent_query.all()
         if any(p.tool_name == tool.name for p in a.permissions)
     ]
     return {
@@ -31,7 +37,7 @@ def tool_dict(db: DbSession, tool: ToolDefinition) -> dict:
         "required_args": tool.required_args or [], "args_schema": tool.args_schema,
         "adapter_name": tool.adapter_name,
         "is_enabled": bool(tool.is_enabled), "created_at": tool.created_at,
-        "invocations": invocation_count(db, tool.name), "assigned_agents": assigned,
+        "invocations": invocation_count(db, tool.name, effective_org), "assigned_agents": assigned,
     }
 
 
@@ -75,7 +81,10 @@ def request_dict(request: ActionRequest) -> dict:
 
 def approval_dict(db: DbSession, approval: Approval) -> dict:
     request = db.get(ActionRequest, approval.action_request_id)
-    tool = db.query(ToolDefinition).filter(ToolDefinition.name == approval.tool_name).first()
+    tool = db.query(ToolDefinition).filter(
+        ToolDefinition.name == approval.tool_name,
+        ToolDefinition.organization_id == approval.organization_id,
+    ).first()
     expires = datetime.fromisoformat(approval.expires_at.replace("Z", "+00:00"))
     expired = approval.status == "pending" and expires < datetime.now(timezone.utc)
     return {

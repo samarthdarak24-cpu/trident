@@ -72,7 +72,11 @@ async def run_openai(body: AgentTaskIn, user: User = Depends(require_roles("admi
     status = openai_adapter.status()
     if not status["available"]:
         raise ApiError(503, "The OpenAI Agents SDK is optional and not available here: " + str(status["error"]))
-    tools = [tool_dict(db, t) for t in db.query(ToolDefinition).all()]
+    tools = [
+        tool_dict(db, t, user.organization_id)
+        for t in db.query(ToolDefinition)
+        .filter(ToolDefinition.organization_id == user.organization_id).all()
+    ]
     proposal = await openai_adapter.propose(body.task, tools)
     out = run_gateway(db, agent_name=proposal.agent, tool_name=proposal.tool, args=proposal.args)
     return {"proposal": proposal.to_dict(), "gateway": out, "trace": _trace(db, agent=proposal.agent, task=body.task, proposal=proposal, out=out)}

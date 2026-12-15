@@ -28,6 +28,7 @@ export default function ConnectorCentre() {
   const disconnect = async (p) => { setErr(null); try { await api.disconnect(p); connectors.reload(); } catch (e) { setErr(e); } };
   const googleConnect = async () => { setErr(null); try { const r = await api.googleOAuthStart(); window.location.href = r.authorization_url; } catch (e) { setErr(e); } };
   const mcpDiscover = async () => { setErr(null); try { const r = await api.mcpDiscover(); setResult({ provider: 'mcp', ok: true, detail: `Discovered ${r.tools?.length || 0} tool(s); none executable until approved.` }); connectors.reload(); } catch (e) { setErr(e); } };
+  const mcpApprove = async (toolName) => { setErr(null); try { await api.mcpApprove(toolName, { risk: 'medium', permission: 'read_public_data', approved: true, enabled: true }); setResult({ provider: 'mcp', ok: true, detail: `Approved MCP tool ${toolName} for governed execution.` }); connectors.reload(); registry.reload(); } catch (e) { setErr(e); } };
 
   return <Page>
     <PageHeader icon={Plug} title="Integration centre" toneName="blue"
@@ -50,7 +51,7 @@ export default function ConnectorCentre() {
         {c.last_test?.detail && <p className="mt-2 text-label-sm">Last health check: {c.last_test.detail} ({fmtDate(c.last_test.checked_at)})</p>}
         {c.tools?.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{c.tools.map((t) => <span key={t.name} className="chip font-mono text-[10px]">{t.name}<span className="ml-1 opacity-60">{t.risk}</span></span>)}</div>}
         {!!c.approved_tools?.length && <p className="mt-2 text-label-sm">Approved tools: {c.approved_tools.map(t => <span key={t} className="chip mr-1 font-mono text-[10px]">{t}</span>)}</p>}
-        {!!c.discovered_tools?.length && <p className="mt-2 text-label-sm">Discovered MCP tools: {c.discovered_tools.map(t => <span key={t.name} className="chip mr-1 font-mono text-[10px]">{t.name} {t.approved ? '✓' : 'unapproved'}</span>)}</p>}
+        {!!c.discovered_tools?.length && <div className="mt-2 flex flex-wrap items-center gap-1.5 text-label-sm"><span>Discovered MCP tools:</span>{c.discovered_tools.map(t => <span key={t.name} className="inline-flex items-center gap-1"><span className="chip font-mono text-[10px]">{t.name} {t.approved ? '✓' : 'unapproved'}</span>{!t.approved && <button onClick={() => mcpApprove(t.name)} className="chip border-light-primary text-light-primary hover:bg-light-primary hover:text-white text-[10px]">Approve</button>}</span>)}</div>}
         <p className="mt-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{c.secret_hint}</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={() => test(c.provider)} disabled={testing === c.provider} className="chip inline-flex items-center gap-1 hover:border-light-primary"><RefreshCw size={12} />{testing === c.provider ? 'Testing…' : 'Test connection'}</button>

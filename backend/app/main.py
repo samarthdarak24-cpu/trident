@@ -84,13 +84,15 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=list(settings.client_origins),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+def _cors_headers(request: Request) -> dict[str, str]:
+    origin = request.headers.get("origin")
+    if origin and origin in settings.client_origins:
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+        }
+    return {}
 
 
 @app.middleware("http")
@@ -119,6 +121,15 @@ async def request_guard(request: Request, call_next):
     return response
 
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(settings.client_origins),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 app.add_exception_handler(ApiError, api_error_handler)
 
 
@@ -135,7 +146,11 @@ async def validation_handler(request: Request, exc: RequestValidationError):
 @app.exception_handler(Exception)
 async def unhandled_handler(request: Request, exc: Exception):
     logger.exception("Unhandled error [%s]", getattr(request.state, "correlation_id", "-"))
-    return JSONResponse(status_code=500, content={"error": "Internal server error", "correlation_id": getattr(request.state, "correlation_id", None)})
+    return JSONResponse(
+        status_code=500,
+        content={"error": "Internal server error", "correlation_id": getattr(request.state, "correlation_id", None)},
+        headers=_cors_headers(request),
+    )
 
 
 app.include_router(api_router, prefix="/api/v1")

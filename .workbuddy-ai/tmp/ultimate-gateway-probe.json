@@ -1,0 +1,103 @@
+{
+ "timestamp_utc": "2026-12-15T14:15:25.730851+00:00",
+ "allow": {
+  "decision": "ALLOW",
+  "reason": "WITHIN_ASSIGNED_SCOPE",
+  "invoked": true,
+  "delta": 1
+ },
+ "deny": {
+  "decision": "DENY",
+  "reason": "BULK_EXPORT_PROHIBITED",
+  "invoked": false,
+  "delta": 0
+ },
+ "approval_required": {
+  "decision": "REQUIRE_APPROVAL",
+  "reason": "FINANCE_APPROVAL_REQUIRED",
+  "invoked": false,
+  "delta": 0,
+  "request_id": "req-cd7c463b"
+ },
+ "approve": {
+  "status_code": 200,
+  "body": {
+   "approval": {
+    "id": "apr-58ff7ae9",
+    "organization_id": "org-1",
+    "action_request_id": "req-cd7c463b",
+    "agent_id": "agt-finance",
+    "agent_name": "FinanceBot",
+    "tool_name": "update_credit_limit",
+    "arguments": {
+     "customer_id": "C-LIVE-ULT",
+     "new_limit": 4321
+    },
+    "arguments_preview": {
+     "customer_id": "C-LIVE-ULT",
+     "new_limit": 4321
+    },
+    "arguments_hash": "77f0635c9f9bf23afdd785f59ef6ad82208c45fe37e98b8f5bb237faace1ffda",
+    "status": "consumed",
+    "reason_code": "FINANCE_APPROVAL_REQUIRED",
+    "policy_id": "pol-finance-approval",
+    "policy_version": 4,
+    "risk": "high",
+    "expires_at": "2026-12-15T14:30:29.678Z",
+    "created_at": "2026-12-15T14:15:29.678Z",
+    "reviewed_by": "Arif Hossain \u2014 Approver",
+    "reviewed_by_id": "usr-approver",
+    "review_reason": "Live audit approval",
+    "reviewed_at": "2026-12-15T14:15:32.914Z",
+    "consumed_at": "2026-12-15T14:15:32.914Z",
+    "request_status": "succeeded",
+    "is_expired": false,
+    "expires_in_seconds": 897
+   },
+   "request": {
+    "id": "req-cd7c463b",
+    "organization_id": "org-1",
+    "agent_id": "agt-finance",
+    "agent_name": "FinanceBot",
+    "tool_name": "update_credit_limit",
+    "arguments": {
+     "customer_id": "C-LIVE-ULT",
+     "new_limit": 4321
+    },
+    "arguments_preview": {
+     "customer_id": "C-LIVE-ULT",
+     "new_limit": 4321
+    },
+    "arguments_hash": "77f0635c9f9bf23afdd785f59ef6ad82208c45fe37e98b8f5bb237faace1ffda",
+    "decision": "REQUIRE_APPROVAL",
+    "reason_code": "FINANCE_APPROVAL_REQUIRED",
+    "reason": "Credit-limit changes require human approval before execution.",
+    "policy_id": "pol-finance-approval",
+    "policy_version": 4,
+    "status": "succeeded",
+    "created_at": "2026-12-15T14:15:29.677Z",
+    "completed_at": "2026-12-15T14:15:32.914Z",
+    "duration_ms": 3,
+    "idempotency_key": null,
+    "month": null
+   },
+   "execution": {
+    "invoked": true,
+    "result": {
+     "customer_id": "C-LIVE-ULT",
+     "new_limit": 4321,
+     "applied": true
+    }
+   }
+  }
+ },
+ "replay": {
+  "status_code": 409,
+  "body": "{\"error\":\"Approval already consumed \u2014 it cannot be replayed.\"}"
+ },
+ "approve_delta": 1,
+ "audit_verify": {
+  "ok": true,
+  "count": 300
+ }
+}

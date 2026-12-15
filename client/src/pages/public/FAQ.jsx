@@ -60,11 +60,11 @@ const GROUPS = [
     tone: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
     items: [
       ['Is the demo data real customer data?', 'No. All agents, tools, requests, approvals and audit records are synthetic and labelled as demo data. The numbers in reports describe this seeded workspace only.'],
-      ['Is this production-ready?', 'No. It is an honest hackathon MVP: Express with a JSON store, synthetic tools, bcrypt demo passwords and a local hash chain. A production build needs PostgreSQL with migrations, secret management, external audit anchoring, full schema validation, rate limiting at the edge, SSO/SCIM and an independent security review.'],
+      ['Is this production-ready?', 'This is a working product demo with synthetic tools and sample data. A production rollout would add your own integrations, a managed database, secret management, external audit anchoring, edge rate limiting, SSO and an independent security review.'],
       ['What is not implemented yet?', 'SSO, SCIM, multi-tenant isolation, custom-role definitions, dual approval, email/SMS notifications, third-party anchoring of the audit head, high availability and load testing at scale. Profile editing and password change are available in Settings. Custom policies are enforced when enabled and configured with matchers; signed local audit anchors and per-tool JSON Schema validation are implemented.'],
       ['Which ports does it use?', 'The API runs on 9000 and the web app on 8000. The Vite dev server proxies /api to 9000. Port 5173 is deliberately not used in this project.'],
       ['How are passwords stored?', 'Seeded and newly created passwords are bcrypt-hashed at rest and never returned by the API. Sessions are signed JWTs in an HttpOnly, SameSite=Lax cookie with an 8-hour lifetime. The shared demo password is public knowledge by design; change it before any shared deployment.'],
-      ['Where can I read the exact commands?', 'The Help & Glossary page inside the console lists install, run, test and build commands, plus the full limitations list. The README in the repository has the same information.'],
+      ['Where can I read the setup instructions?', 'The project README lists install, run, test and build commands together with the configuration variables.'],
     ],
   },
 ];
@@ -176,29 +176,17 @@ export default function FAQ() {
           <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-light-outline-variant px-6 py-14 text-center dark:border-dark-outline-variant">
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><SearchX size={22} /></span>
             <h2 className="font-title text-title-md">No question matches “{q}”</h2>
-            <p className="max-w-sm text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Try a shorter term, switch group, or open the console glossary for the vocabulary used across AIGuard.</p>
+            <p className="max-w-sm text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Try a shorter term or switch to another group.</p>
             <button onClick={() => { setQ(''); setCat('all'); }} className="btn-ghost"><X size={14} />Clear filters</button>
           </div>
         )}
       </div>
 
-      <motion.div {...M} className="mt-8 grid gap-4 rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest p-5 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest md:grid-cols-2">
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]"><BookOpen size={18} /></span>
-          <div>
-            <h2 className="font-title text-title-md">Want the vocabulary first?</h2>
-            <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">The in-console glossary defines agent, tool, policy, approval, invocation counter and idempotency key in plain language. The role guide adapts to whoever is signed in.</p>
-            <Link to="/login" className="mt-2 inline-flex items-center gap-1 font-label text-label-md text-light-primary hover:underline">Open Help & Glossary <ArrowRight size={14} /></Link>
-          </div>
-        </div>
-        <div className="flex items-start gap-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><Terminal size={18} /></span>
-          <div>
-            <h2 className="font-title text-title-md">Prefer to read the code?</h2>
-            <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">The evaluator, gateway, approval and hash-chain logic live in the server source. The automated suite asserts the core behaviours; the README lists the commands.</p>
-            <span className="mt-2 inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Lock size={12} />Synthetic data · no external systems</span>
-          </div>
-        </div>
+      <motion.div {...M} className="mt-8 flex flex-col items-center gap-3 rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest p-8 text-center dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest">
+        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]"><BookOpen size={20} /></span>
+        <h2 className="font-title text-title-lg">Still have a question?</h2>
+        <p className="max-w-lg text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Open the interactive demo to see how AIGuard reviews, allows and blocks agent actions — or read the setup notes in the README.</p>
+        <Link to="/login" className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-light-primary px-5 py-2.5 font-label text-label-md text-white transition hover:opacity-90">Open the demo <ArrowRight size={14} /></Link>
       </motion.div>
 
       <motion.div {...M} className="mt-8 flex flex-col items-center gap-4 rounded-[2rem] bg-charcoal px-6 py-12 text-center text-white">
@@ -207,7 +195,7 @@ export default function FAQ() {
         <p className="max-w-xl text-white/60">One allowed action, one blocked action, one approval. The counters and the chain tell you what actually happened.</p>
         <div className="flex flex-wrap justify-center gap-2.5">
           <Link to="/login" className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 font-label text-label-md text-light-primary transition hover:scale-[1.02]"><Play size={16} />Open the demo console <ArrowRight size={16} /></Link>
-          <Link to="/pricing" className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-label text-label-md text-white transition hover:bg-white/10">Deployment options</Link>
+          <Link to="/platform" className="inline-flex items-center gap-2 rounded-full border border-white/30 px-6 py-3 font-label text-label-md text-white transition hover:bg-white/10">See the platform</Link>
         </div>
         <span className="inline-flex items-center gap-1.5 text-label-sm text-white/35"><Lock size={12} />Password for seeded accounts: demo1234</span>
       </motion.div>

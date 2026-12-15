@@ -17,7 +17,7 @@ const SCEN = [
   { label: 'Unknown tool', sub: 'unknown_tool · SupportBot', agent: 'SupportBot', tool: 'unknown_tool', args: {} },
 ];
 const M = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-40px' }, transition: { duration: .6, ease: [0.22, 1, 0.36, 1] } };
-const NAV = [['Product', '#demo'], ['How it works', '/how-it-works'], ['Platform', '/platform'], ['Roles', '/roles'], ['Pricing', '/pricing'], ['FAQ', '/faq']];
+const NAV = [['Product', '#demo'], ['How it works', '/how-it-works'], ['Platform', '/platform'], ['FAQ', '/faq']];
 
 // Hero visual: AI Agent card -> Tool Call -> AIGuard shield core (Policy Engine above),
 // Allow / Require Approval / Deny outcomes on the right, feature strip at the bottom.
@@ -304,7 +304,7 @@ export default function Landing() {
               <Bot size={32} /><p className="text-body-md max-w-sm">Pick a scenario and run it — the verdict, matching policy, and invocation proof appear here.</p>
             </motion.div>
           ) : (
-            <motion.div key={res.request.id} initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0}} className="relative flex flex-col gap-4">
+            <motion.div key={res.request?.id || res.decision?.policy_id || 'verdict'} initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} exit={{opacity:0}} className="relative flex flex-col gap-4">
               <div className={`rounded-xl p-4 ${res.decision.decision==='ALLOW'?'bg-emerald-500/15 text-emerald-200 border border-emerald-400/25':res.decision.decision==='DENY'?'bg-red-500/15 text-red-200 border border-red-400/25':'bg-amber-500/15 text-amber-200 border border-amber-400/25'}`}>
                 <p className="font-display text-[26px] flex items-center gap-2.5"><DecisionBadge d={res.decision.decision} />{res.decision.decision === 'REQUIRE_APPROVAL' ? 'REQUIRE_APPROVAL' : res.decision.decision}</p>
                 <p className="text-body-md mt-1.5">{res.decision.reason}</p>
@@ -314,7 +314,7 @@ export default function Landing() {
                 {res.execution.invoked ? <CheckCircle2 size={20} className="text-emerald-400 shrink-0" /> : <Ban size={20} className="text-red-400 shrink-0" />}
                 <p className="text-body-md text-white/80">{res.execution.invoked ? 'Tool invoked exactly once, through the gateway.' : 'Tool was NOT invoked.'} {res.execution.note}</p>
               </div>
-              <pre className="font-mono text-[11.5px] leading-relaxed bg-black/40 border border-white/10 rounded-xl p-4 overflow-auto max-h-52 text-white/75">{JSON.stringify({ agent: res.request.agent_name, tool: res.request.tool_name, args: res.request.arguments, execution_invoked: res.execution.invoked, tool_invocations: res.toolInvocations }, null, 2)}</pre>
+              <pre className="font-mono text-[11.5px] leading-relaxed bg-black/40 border border-white/10 rounded-xl p-4 overflow-auto max-h-52 text-white/75">{JSON.stringify({ agent: res.request?.agent_name || scen.agent, tool: res.request?.tool_name || scen.tool, args: res.request?.arguments || scen.args, execution_invoked: res.execution.invoked, tool_invocations: res.toolInvocations }, null, 2)}</pre>
               <Link to={consoleTo} className="relative font-label text-label-md text-brand-coral hover:text-[#FF9A76] inline-flex items-center gap-1.5 w-fit">Continue in the console — approve, audit, verify <ArrowRight size={15} /></Link>
             </motion.div>
           )}
@@ -357,27 +357,6 @@ export default function Landing() {
       </div>
     </section>
 
-    {/* ───────── ROLES ───────── */}
-    <section id="roles" className="max-w-[1280px] mx-auto px-5 lg:px-8 py-20">
-      <motion.div {...M} className="text-center max-w-2xl mx-auto">
-        <span className="chip bg-brand-coral-soft text-light-primary dark:bg-dark-primary-container dark:text-dark-on-primary-container"><Lock size={13} /> Role-based access</span>
-        <h2 className="font-display text-[34px] leading-[40px] sm:text-[44px] sm:leading-[48px] tracking-[-1.2px] font-semibold mt-4">Three roles. Enforced on the server.</h2>
-        <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-3 text-lg">The UI adapts — but the backend re-checks every request. Changing a URL grants nothing.</p>
-      </motion.div>
-      <div className="grid md:grid-cols-3 gap-5 mt-12">
-        {[
-          ['Security Admin','Configure the gateway','bg-charcoal text-white dark:bg-dark-secondary dark:text-dark-on-secondary', ['Register & disable agents','Create, toggle & version policies','Run the security test lab','Manage users & roles'], ['Approve by default — oversight only when granted']],
-          ['GRC Analyst','Investigate & prove','bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant', ['Search & filter all decisions','Verify the audit hash chain','Export scoped evidence'], ['Change policies or permissions','Approve pending actions']],
-          ['Human Approver','Decide the sensitive ones','bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant', ['Review exact arguments + risk reason','Approve / reject with recorded reason','See expiry & execution outcome'], ['Modify the requested action','Reuse an approval']],
-        ].map(([role,tag,cls,can,cant],i)=>(
-          <motion.article key={role} {...M} transition={{delay:i*.08}} className={`rounded-2xl p-6 flex flex-col gap-4 ${cls} hover:-translate-y-1 transition duration-300 ${i===0?'shadow-xl':''}`}>
-            <div><span className={`chip ${i===0?'bg-light-primary text-white':'bg-light-surface-container dark:bg-dark-surface-container'}`}>{tag}</span><h3 className="font-title text-title-lg mt-3">{role}</h3></div>
-            <ul className="flex flex-col gap-2.5">{can.map(x=><li key={x} className="flex gap-2.5 text-body-md"><Check size={17} className={i===0?'text-brand-coral shrink-0':'text-success shrink-0'} />{x}</li>)}</ul>
-            <ul className="flex flex-col gap-2.5 mt-auto pt-3 border-t border-current/10 opacity-80">{cant.map(x=><li key={x} className="flex gap-2.5 text-body-sm"><X size={15} className="text-light-error shrink-0 mt-0.5" />{x}</li>)}</ul>
-          </motion.article>))}
-      </div>
-    </section>
-
     {/* ───────── USE CASES ───────── */}
     <section className="max-w-[1280px] mx-auto px-5 lg:px-8 pb-20">
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
@@ -398,30 +377,6 @@ export default function Landing() {
         <p className="font-display text-[22px] leading-[30px] tracking-[-0.3px] max-w-3xl mx-auto text-balance">“The strongest demo isn't a dashboard that says DENY — it's a counter that stays at zero.”</p>
         <footer className="mt-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">— Our enforcement principle · verified by automated tests in this repo (<span className="font-mono">npm test</span>)</footer>
       </motion.blockquote>
-    </section>
-
-    {/* ───────── DEPLOYMENT / PRICING ───────── */}
-    <section id="pricing" className="max-w-[1280px] mx-auto px-5 lg:px-8 py-20">
-      <motion.div {...M} className="text-center max-w-2xl mx-auto">
-        <span className="chip bg-brand-coral-soft text-light-primary dark:bg-dark-primary-container dark:text-dark-on-primary-container"><Building2 size={13} /> Deployment</span>
-        <h2 className="font-display text-[34px] leading-[40px] sm:text-[44px] sm:leading-[48px] tracking-[-1.2px] font-semibold mt-4">Start with the demo. Ship it your way.</h2>
-        <p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-3 text-lg">Same gateway, same policy engine — three ways to run it while you evaluate.</p>
-      </motion.div>
-      <div className="grid md:grid-cols-3 gap-5 mt-12 items-stretch">
-        {[
-          ['Demo workspace', '$0', 'Evaluate the full flow', ['All three roles, server-enforced', 'Synthetic agents, tools & audit data', 'Live decision demo + test lab', 'Hash-chain verification & export'], 'Open the demo', false],
-          ['Self-hosted', 'Contact', 'Run the gateway in your cloud', ['Everything in Demo, your data', 'Your agents & protected tools', 'PostgreSQL / Mongo persistence', 'Audit retention under your control'], 'Talk to us', true],
-          ['Enterprise', 'Contact', 'Governance at organisational scale', ['Multi-organisation isolation', 'SSO / SCIM-ready identity', 'Anchored audit chain head', 'Priority support & review'], 'Book a briefing', false],
-        ].map(([name, price, tag, feats, cta, hot], i) => (
-          <motion.article key={name} {...M} transition={{ delay: i * .08, duration: .55 }} className={`relative rounded-2xl p-6 flex flex-col gap-4 hover:-translate-y-1 transition duration-300 ${hot ? 'card-shine grad-animated [background-image:linear-gradient(135deg,#3F3F46,#18181B_55%,#7C2D12,#18181B)] text-white shadow-2xl shadow-charcoal/25 md:-my-3 md:py-9' : 'bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant'}`}>
-            {hot && <span className="absolute -top-3 left-1/2 -translate-x-1/2 chip bg-light-primary text-white !text-[10px] tracking-wider uppercase px-3">Most teams start here</span>}
-            <div><h3 className="font-title text-title-md">{name}</h3><p className={`text-body-sm mt-1 ${hot ? 'text-white/55' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>{tag}</p></div>
-            <p className="font-display text-[38px] leading-none tracking-[-1px]">{price}<span className={`text-[13px] font-body tracking-normal ml-2 ${hot ? 'text-white/50' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant'}`}>{price === '$0' ? 'forever · hackathon build' : 'custom scope'}</span></p>
-            <ul className="flex flex-col gap-2.5 flex-1">{feats.map((f) => <li key={f} className="flex gap-2.5 text-body-md"><Check size={17} className={hot ? 'text-brand-coral shrink-0' : 'text-success shrink-0'} />{f}</li>)}</ul>
-            <Link to={consoleTo} className={`inline-flex justify-center items-center gap-2 px-5 py-3 rounded-full font-label text-label-md transition active:scale-[.98] ${hot ? 'bg-light-primary hover:bg-brand-coral text-white' : 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container hover:bg-light-surface-container-high dark:hover:bg-dark-surface-container-high'}`}>{cta} <ArrowRight size={16} /></Link>
-          </motion.article>))}
-      </div>
-      <motion.p {...M} className="text-center text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant mt-8">Every tier runs the real server-side gateway — no feature is “UI-only”, and demo figures are never presented as measured results.</motion.p>
     </section>
 
     {/* ───────── FAQ ───────── */}
@@ -464,9 +419,9 @@ export default function Landing() {
         <div className="md:col-span-5 flex flex-col gap-4 [&_span]:text-white">
           <Logo />
           <p className="text-white/50 text-body-md max-w-sm">The security gateway for AI agents. Deterministic policy before execution, human approval for the sensitive, verifiable evidence for everything.</p>
-          <span className="chip bg-white/[.07] border border-white/10 text-white/70 w-fit !text-[11px]"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Demo workspace · synthetic data only</span>
+          <span className="chip bg-white/[.07] border border-white/10 text-white/70 w-fit !text-[11px]"><span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" /> Interactive product demo · sample data</span>
         </div>
-        {[['Product',[['Live demo','#demo'],['How it works','/how-it-works'],['Platform','/platform'],['Roles','/roles'],['Pricing','/pricing']]],['Console',[['Overview','/app'],['Gateway & test lab','/app/gateway'],['Approvals','/app/approvals'],['Audit & verify','/app/audit']]],['Learn',[['FAQ','/faq'],['Help & glossary','/app/help'],['Sign in','/login'],['Demo accounts','/login']]]].map(([h,links])=>(
+        {[['Product',[['Live demo','#demo'],['How it works','/how-it-works'],['Platform','/platform']]],['Console',[['Overview','/app'],['Gateway','/app/gateway'],['Approvals','/app/approvals'],['Audit','/app/audit']]],['Account',[['FAQ','/faq'],['Sign in','/login'],['Create account','/register']]]].map(([h,links])=>(
           <div key={h} className="md:col-span-2 flex flex-col gap-3">
             <h3 className="font-label text-label-md tracking-[.14em] uppercase text-white/40">{h}</h3>
             {links.map(([l,href])=> href.startsWith('/') ? <Link key={l} to={href} className="text-white/65 hover:text-white text-body-md transition w-fit">{l}</Link> : <a key={l} href={href} className="text-white/65 hover:text-white text-body-md transition w-fit">{l}</a>)}
@@ -474,7 +429,7 @@ export default function Landing() {
         <div className="md:col-span-1" />
       </div>
       <div className="border-t border-white/10"><div className="max-w-[1280px] mx-auto px-5 lg:px-8 py-5 flex flex-wrap gap-3 justify-between text-body-sm text-white/40">
-        <span>© 2026 AIGuard — hackathon MVP. Enforcement is server-side; claims are test-backed.</span>
+        <span>© 2026 AIGuard. All rights reserved.</span>
         <span className="font-mono text-[12px]">ALLOW → once · DENY → never · APPROVE → expires</span>
       </div></div>
     </footer>

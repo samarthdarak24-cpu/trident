@@ -1,0 +1,78 @@
+{
+ "evaluator": {
+  "deny-export": {
+   "ms": 8732,
+   "status": 201,
+   "state": "COMPLETED",
+   "run_id": "run-98594495",
+   "error": ""
+  },
+  "approval-email": {
+   "ms": 7437,
+   "status": 201,
+   "state": "WAITING_FOR_APPROVAL",
+   "run_id": "run-b721b3c4",
+   "error": ""
+  },
+  "mcp-execution": {
+   "ms": 6460,
+   "status": 201,
+   "state": "FAILED",
+   "run_id": "run-d4f667bf",
+   "error": "The local planner could not map this request to an authorized tool. Configure GEMINI_API_KEY for general natural-language planning, or rephrase using a listed capability."
+  },
+  "live-ai-planning": {
+   "ms": 6591,
+   "status": 201,
+   "state": "COMPLETED",
+   "run_id": "run-ab4804d5",
+   "error": ""
+  },
+  "custom": {
+   "ms": 6725,
+   "status": 201,
+   "state": "FAILED",
+   "run_id": "run-cf404f34"
+  },
+  "custom_evidence": {
+   "ms": 7,
+   "status": 200,
+   "receipts": 0
+  },
+  "history_count": 5,
+  "reset": {
+   "ms": 25,
+   "status": 200
+  }
+ },
+ "browser_tool": {
+  "ms": 32823,
+  "status": 200,
+  "decision": "ALLOW",
+  "reason": "WITHIN_ASSIGNED_SCOPE",
+  "invoked": false,
+  "result": "None"
+ },
+ "latency_ms": {
+  "health": {
+   "ms": 15,
+   "status": 200
+  },
+  "dashboard": {
+   "ms": 38,
+   "status": 200
+  },
+  "providers": {
+   "ms": 9,
+   "status": 200
+  },
+  "audit": {
+   "ms": 10,
+   "status": 200
+  },
+  "runs": {
+   "ms": 49,
+   "status": 200
+  }
+ }
+}

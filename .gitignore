@@ -2,6 +2,7 @@ node_modules/
 client/dist/
 server/data/
 backend/data/
+/data/
 .venv/
 .venv-agt/
 __pycache__/

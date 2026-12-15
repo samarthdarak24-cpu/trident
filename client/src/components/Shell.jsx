@@ -1,8 +1,8 @@
 import { NavLink, Outlet, useNavigate, useLocation, Link } from 'react-router-dom';
 import {
-  Activity, Search, Bell, Info, ChevronDown, Sun, Moon, LayoutGrid, FlaskConical, Hourglass, FileText,
-  Users, Layers, Settings, CircleHelp, LogOut, ShieldCheck, ScrollText, Wrench, Scale,
-  FileBarChart, UserCog, Sparkles, ArrowRight, MessagesSquare, Plug, Radio, FlaskConical as FlaskIcon, Bot,
+  Activity, Search, Bell, ChevronDown, Sun, Moon, LayoutGrid, FlaskConical, Hourglass, FileText,
+  Users, Layers, Settings, LogOut, ShieldCheck, ScrollText, Scale,
+  FileBarChart, UserCog, ArrowRight, Plug, Radio, FlaskConical as FlaskIcon, Bot,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLiveEvents, useLiveRefresh } from '../context/LiveContext';
@@ -18,15 +18,13 @@ const RAIL = [
   [LayoutGrid, '/app', 'Overview'],
   [Bot, '/app/runs', 'Agent workspace'],
   [FlaskConical, '/app/gateway', 'Security gateway'],
-  [Sparkles, '/app/tests', 'Security test lab'],
-  [Hourglass, '/app/approvals', 'Approval centre'],
-  [ScrollText, '/app/audit', 'Audit & integrity'],
-  [Users, '/app/agents', 'Agent registry'],
-  [Layers, '/app/tools', 'Protected tools'],
-  [Scale, '/app/policies', 'Policy manager'],
-  [Plug, '/app/integrations', 'Governance integrations'],
-  [Plug, '/app/connectors', 'Integration centre'],
-  [Activity, '/app/providers', 'Provider status'],
+  [Hourglass, '/app/approvals', 'Approvals'],
+  [ScrollText, '/app/audit', 'Audit'],
+  [Users, '/app/agents', 'Agents'],
+  [Layers, '/app/tools', 'Tools'],
+  [Scale, '/app/policies', 'Policies'],
+  [Plug, '/app/connectors', 'Integrations'],
+  [Activity, '/app/providers', 'AI providers'],
   [FileBarChart, '/app/reports', 'Reports'],
   [Settings, '/app/settings', 'Settings'],
 ];
@@ -54,7 +52,7 @@ function LiveBadge() {
     </span>
   );
 }
-const pillCls = ({ isActive }) => `px-4 py-2 rounded-full transition-colors duration-state-change ${isActive ? 'bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'}`;
+const pillCls = ({ isActive }) => `px-3 lg:px-3.5 py-1.5 rounded-full whitespace-nowrap transition-colors duration-state-change ${isActive ? 'bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant dark:text-dark-on-surface-variant hover:text-light-on-surface dark:hover:text-dark-on-surface'}`;
 const railCls = ({ isActive }) => `w-9 h-9 rounded-full flex items-center justify-center transition-colors ${isActive ? 'bg-light-secondary dark:bg-dark-secondary text-light-on-secondary dark:text-dark-on-secondary' : 'text-light-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container'}`;
 
 export default function Shell() {
@@ -76,21 +74,21 @@ export default function Shell() {
   const isEvaluator = user?.role === 'evaluator';
   let rail = [...RAIL];
   if (isEvaluator) rail = [...rail.slice(0, 1), [FlaskIcon, '/app/evaluator', 'Evaluator workspace'], ...rail.slice(1)];
-  if (user?.role === 'admin' || user?.role === 'platform_admin') rail = [...rail.slice(0, rail.length - 1), [UserCog, '/app/users', 'Users & roles'], rail[rail.length - 1]];
+  if (['admin', 'company_admin', 'platform_admin'].includes(user?.role)) rail = [...rail.slice(0, rail.length - 1), [UserCog, '/app/users', 'Users & roles'], rail[rail.length - 1]];
   const mobilePills = isEvaluator
-    ? [['Evaluator', '/app/evaluator'], ['Approvals', '/app/approvals'], ['Audit', '/app/audit'], ['Settings', '/app/settings'], ['Help', '/app/help']]
-    : [...PILLS, ['Workspace', '/app/workspace'], ['Agents', '/app/agents'], ['Tests', '/app/tests'], ['Tools', '/app/tools'], ['Integrations', '/app/integrations'], ['Connect', '/app/connectors'], ['Reports', '/app/reports'], ['Settings', '/app/settings'], ...(['admin', 'platform_admin'].includes(user?.role) ? [['Users', '/app/users']] : []), ['Help', '/app/help']];
+    ? [['Evaluator', '/app/evaluator'], ['Approvals', '/app/approvals'], ['Audit', '/app/audit'], ['Settings', '/app/settings']]
+    : [...PILLS, ['Agents', '/app/agents'], ['Tools', '/app/tools'], ['Settings', '/app/settings'], ...(['admin', 'company_admin', 'platform_admin'].includes(user?.role) ? [['Users', '/app/users']] : [])];
   const closeMenus = () => { setOpen(false); setNotif(false); };
 
   return (
     <div className="min-h-screen w-full max-w-[1440px] mx-auto px-3 sm:px-4 lg:px-page-pad py-gutter-md flex flex-col gap-gutter-md lg:gap-gutter-lg">
-      <header className="relative flex flex-wrap items-center justify-between gap-3">
+      <header className="relative flex flex-wrap lg:flex-nowrap items-center justify-between gap-2.5">
         <Link to="/app" className="shrink-0" onClick={closeMenus}><Logo /></Link>
-        <nav aria-label="Primary" className="hidden md:flex items-center gap-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full p-1.5">
+        <nav aria-label="Primary" className="hidden md:flex items-center gap-0.5 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full p-1">
           {PILLS.map(([l, to]) => <NavLink key={to} to={to} end={to === '/app'} className={pillCls} onClick={closeMenus}><span className="font-label text-label-md">{l}</span></NavLink>)}
         </nav>
-        <div className="flex items-center gap-2">
-          <div className="hidden lg:flex items-center gap-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full px-1.5 py-1.5">
+        <div className="flex shrink-0 items-center gap-2">
+          <div className="hidden 2xl:flex items-center gap-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full px-1.5 py-1.5">
             <label className="flex items-center">
               <Search size={17} className="text-light-on-surface-variant ml-1" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search actions…" aria-label="Search actions"
@@ -136,8 +134,6 @@ export default function Shell() {
             </>}
           </div>
 
-          <button aria-label="Help" onClick={() => nav('/app/help')} className="hidden sm:flex w-9 h-9 rounded-full border border-light-outline-variant dark:border-dark-outline-variant items-center justify-center text-light-on-surface-variant dark:text-dark-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><Info size={17} /></button>
-
           <div className="relative">
             <button onClick={() => { setOpen(!open); setNotif(false); }} aria-expanded={open} className="flex items-center gap-2 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full pl-1.5 pr-2.5 py-1.5">
               <span className="w-8 h-8 rounded-full bg-charcoal text-white flex items-center justify-center font-title">{(user?.display_name || 'A')[0]}</span>
@@ -157,9 +153,7 @@ export default function Shell() {
                 </div>
                 <div className="my-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
                 <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md" onClick={() => { setOpen(false); nav('/app/settings'); }}><Settings size={16} /> Settings</button>
-                <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md" onClick={() => { setOpen(false); nav('/app/help'); }}><CircleHelp size={16} /> Help & glossary</button>
-                {user?.role === 'admin' && <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md" onClick={() => { setOpen(false); nav('/app/users'); }}><UserCog size={16} /> Users & roles</button>}
-                <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md" onClick={() => { setOpen(false); nav('/'); }}><Wrench size={16} /> Public site</button>
+                {['admin', 'company_admin', 'platform_admin'].includes(user?.role) && <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md" onClick={() => { setOpen(false); nav('/app/users'); }}><UserCog size={16} /> Users & roles</button>}
                 <div className="my-1 h-px bg-light-outline-variant dark:bg-dark-outline-variant" />
                 <button className="w-full text-left px-3 py-2 rounded-lg hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low flex gap-2 items-center text-body-md text-light-error dark:text-dark-error" onClick={async () => { await logout(); nav('/login'); }}><LogOut size={16} /> Sign out</button>
               </div>
@@ -189,7 +183,6 @@ export default function Shell() {
             {rail.map(([Icon, to, label]) => <NavLink key={to} to={to} end={to === '/app'} title={label} aria-label={label} className={railCls}><Icon size={18} /></NavLink>)}
           </nav>
           <div className="flex flex-col items-center gap-1 bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-full p-1.5">
-            <button aria-label="Help and glossary" title="Help & glossary" onClick={() => nav('/app/help')} className="w-9 h-9 rounded-full flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><CircleHelp size={18} /></button>
             <button aria-label="Sign out" title="Sign out" onClick={async () => { await logout(); nav('/login'); }} className="w-9 h-9 rounded-full flex items-center justify-center text-light-on-surface-variant hover:bg-light-surface-container dark:hover:bg-dark-surface-container"><LogOut size={18} /></button>
           </div>
         </aside>

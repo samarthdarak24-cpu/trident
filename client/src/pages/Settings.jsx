@@ -35,7 +35,7 @@ const THEMES = [
 export default function Settings() {
   const { user, caps, dark, setDark, logout, refresh } = useAuth();
   const nav = useNavigate();
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
   const { data, err, loading, reload } = useLoad(() => Promise.all([
     api.health(),
     isAdmin ? api.users() : Promise.resolve(null),
@@ -116,7 +116,6 @@ export default function Settings() {
 
         <div className="flex flex-wrap gap-2 border-t border-light-outline-variant pt-4 dark:border-dark-outline-variant">
           <button onClick={signOut} className="btn-ghost"><LogOut size={15} />Sign out</button>
-          <Link to="/app/help" className="btn-ghost"><KeyRound size={15} />Help & glossary</Link>
           <button onClick={openEdit} className="btn-ghost ml-auto"><UserCog size={15} />Edit profile & password</button>
         </div>
       </motion.section>

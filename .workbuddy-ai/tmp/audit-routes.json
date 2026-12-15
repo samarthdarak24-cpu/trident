@@ -1,0 +1,268 @@
+{
+ "public": {
+  "/": {
+   "url": "/",
+   "text": 5971,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/how-it-works": {
+   "url": "/how-it-works",
+   "text": 3820,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/platform": {
+   "url": "/platform",
+   "text": 4113,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/faq": {
+   "url": "/faq",
+   "text": 2788,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/login": {
+   "url": "/login",
+   "text": 879,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/register": {
+   "url": "/register",
+   "text": 624,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  },
+  "/forgot-password": {
+   "url": "/forgot-password",
+   "text": 122,
+   "errors": [],
+   "http_errors": [
+    "401 /auth/me"
+   ]
+  }
+ },
+ "app": {
+  "/app": {
+   "url": "/app",
+   "text": 3598,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/runs": {
+   "url": "/app/runs",
+   "text": 5808,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/gateway": {
+   "url": "/app/gateway",
+   "text": 4147,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/approvals": {
+   "url": "/app/approvals",
+   "text": 2553,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/audit": {
+   "url": "/app/audit",
+   "text": 14613,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/agents": {
+   "url": "/app/agents",
+   "text": 5377,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/tools": {
+   "url": "/app/tools",
+   "text": 5100,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/policies": {
+   "url": "/app/policies",
+   "text": 49708,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/connectors": {
+   "url": "/app/connectors",
+   "text": 3060,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/providers": {
+   "url": "/app/providers",
+   "text": 4304,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/reports": {
+   "url": "/app/reports",
+   "text": 3095,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/tests": {
+   "url": "/app/tests",
+   "text": 4899,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/settings": {
+   "url": "/app/settings",
+   "text": 6773,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/users": {
+   "url": "/app/users",
+   "text": 9075,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/workspace": {
+   "url": "/app/workspace",
+   "text": 4225,
+   "errors": [],
+   "http_errors": []
+  },
+  "/app/integrations": {
+   "url": "/app/integrations",
+   "text": 6441,
+   "errors": [],
+   "http_errors": []
+  }
+ },
+ "responsive": {
+  "1920x1080": {
+   "/app": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  },
+  "1440x900": {
+   "/app": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  },
+  "1280x800": {
+   "/app": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  },
+  "1024x768": {
+   "/app": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  },
+  "768x1024": {
+   "/app": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  },
+  "390x844": {
+   "/app": {
+    "h_overflow": 285,
+    "errors": 0
+   },
+   "/app/runs": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/audit": {
+    "h_overflow": 0,
+    "errors": 0
+   },
+   "/app/approvals": {
+    "h_overflow": 0,
+    "errors": 0
+   }
+  }
+ }
+}

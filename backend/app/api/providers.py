@@ -16,8 +16,9 @@ from app.database import get_db
 from app.models import User
 from app.platform_security import org_id, require_capability
 from app.provider_status import (
-    AUTH_FAILURE, CONNECTED_TESTED, DISCONNECTED, RATE_LIMIT, SANDBOX_ACTIVE,
-    SERVICE_UNAVAILABLE, classify_error, provider_overview, record_test,
+    AUTH_FAILURE, CONFIGURED_UNTESTED, CONNECTED_TESTED, DISCONNECTED, RATE_LIMIT,
+    SANDBOX_ACTIVE, SERVICE_UNAVAILABLE, classify_error, latest_test, provider_overview,
+    record_test, test_view,
 )
 
 router = APIRouter(prefix="/providers", tags=["providers"])
@@ -31,14 +32,32 @@ def list_providers(user: User = Depends(get_current_user), db: DbSession = Depen
     provider_data = []
     for name in PROVIDERS:
         instance = get_provider(name)
-        health = instance.health_check()
-        info = instance.get_model_information()
+        try:
+            info = instance.get_model_information()
+        except Exception as exc:
+            info = {"model": None, "pricing": {}, "detail": f"{type(exc).__name__}: {str(exc)[:180]}"}
+        last = latest_test(db, org_id(user), name)
+        configured = bool(
+            settings.openrouter_configured if name == "openrouter"
+            else settings.gemini_configured if name == "gemini"
+            else True
+        )
+        if last:
+            status = last.status
+            detail = last.detail
+        elif configured:
+            status = CONFIGURED_UNTESTED
+            detail = "Configured; run Test connection to earn connected_tested."
+        else:
+            status = DISCONNECTED
+            detail = f"{name.upper()} credentials are not configured."
         provider_data.append({
             "provider": name,
             "model": (selection.model if selection and selection.provider == name else
                       info.get("model") or settings.active_ai_provider),
-            "status": health["status"] if not health["ok"] else "connected_tested",
-            "detail": health["detail"],
+            "status": status,
+            "detail": detail,
+            "configured": configured,
             "active": bool(selection and selection.provider == name),
             "free_only": settings.free_only_mode,
             "confirmed_free": bool(info.get("pricing", {}).get("confirmed_free")),
@@ -46,8 +65,11 @@ def list_providers(user: User = Depends(get_current_user), db: DbSession = Depen
             "total_tokens": selection.total_tokens if selection and selection.provider == name else 0,
             "estimated_cost": selection.estimated_cost if selection and selection.provider == name else 0,
             "last_success_at": selection.last_success_at if selection and selection.provider == name else None,
-            "last_error": selection.last_error if selection and selection.provider == name else health["detail"],
+            "last_error": last.detail if last and last.status != CONNECTED_TESTED else "",
+            "last_test": test_view(last),
             "available_models": info.get("free_models") or info.get("available_models"),
+            "catalogue_fetched_at": info.get("catalogue_fetched_at"),
+            "catalogue_stale": bool(info.get("catalogue_stale")),
         })
     data["ai_providers"] = provider_data
     data["active_provider"] = selection.provider if selection else settings.active_ai_provider
@@ -103,10 +125,11 @@ def provider_usage(user: User = Depends(get_current_user), db: DbSession = Depen
             "daily_task_limit": settings.tenant_daily_task_limit}
 
 
-def _github_test() -> tuple[bool, str]:
+def _github_test(token: str | None = None) -> tuple[bool, str]:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "aiguard-provider-test"}
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    effective = token or settings.github_token
+    if effective:
+        headers["Authorization"] = f"Bearer {effective}"
     try:
         with httpx.Client(timeout=settings.github_timeout_seconds, headers=headers) as client:
             response = client.get(f"{settings.github_api_base.rstrip('/')}/repos/octocat/Hello-World")
@@ -125,21 +148,25 @@ def test_provider(provider: str, user: User = Depends(get_current_user), db: DbS
     model: str | None = None
     try:
         if provider in ("gemini", "openrouter", "ollama"):
-            from app.provider_manager import get_provider
+            from app.provider_manager import get_provider, resolve_selection
             instance = get_provider(provider)
-            health = instance.health_check()
+            selection = resolve_selection(db, org)
+            requested = selection.model if selection and selection.provider == provider else None
+            health = instance.health_check(requested)
             model = health.get("model")
             status = CONNECTED_TESTED if health["ok"] else (
                 RATE_LIMIT if health["status"] == "rate_limit" else
                 (DISCONNECTED if health["status"] == "disconnected" else SERVICE_UNAVAILABLE)
             )
             detail = health["detail"]
-            if health["ok"]:
-                from app.provider_manager import record_usage
-                record_usage(db, organization_id=org, provider=provider, model=model or "",
-                             usage={"provider": provider, "cost": 0, "prompt_tokens": 0, "completion_tokens": 0})
         elif provider == "github":
-            ok, detail = _github_test()
+            from app.models_platform import ConnectorCredential
+            from app.platform_security import decrypt_secret
+            row = db.query(ConnectorCredential).filter(
+                ConnectorCredential.organization_id == org, ConnectorCredential.provider == "github"
+            ).first()
+            token = decrypt_secret(row.encrypted_secret) if row and row.encrypted_secret else None
+            ok, detail = _github_test(token)
             status = CONNECTED_TESTED if ok else SERVICE_UNAVAILABLE
         elif provider == "google_workspace":
             if not settings.google_configured:

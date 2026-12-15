@@ -105,7 +105,7 @@ function MessageBubble({ message }) {
 
 export default function Workspace() {
   const { user } = useAuth();
-  const canRun = user?.role === 'admin';
+  const canRun = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
   const { data, err, loading, reload } = useLoad(async () => {
     const [workspace, threadList, emailList] = await Promise.all([api.workspace(), api.threads(), api.emails()]);
     return { workspace, threads: threadList.items || [], emails: emailList.items || [] };

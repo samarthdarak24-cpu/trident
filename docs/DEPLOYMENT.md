@@ -160,3 +160,20 @@ issue.
 Follow the checklist in [`SECURITY.md`](SECURITY.md). In particular: real secrets, HTTPS and `Secure` cookies,
 disabled demo/evaluator login unless needed, external audit anchoring, edge rate limiting, and an independent
 security review. The app does **not** ship SSO/MFA/SCIM or an external secret manager.
+
+## Stabilization addendum (2026-12-15)
+
+- **PostgreSQL:** the compose `db` service (PostgreSQL 16, host port 55432) and
+  `postgresql+psycopg://` URLs are supported by config/alembic (`is_postgres`, psycopg v3 driver
+  present in the venv). A disposable-database test was **BLOCKED BY CONFIGURATION** on this machine:
+  the Docker daemon is stopped and no local PostgreSQL server exists. When Docker (or any PG16 server)
+  is available: `docker compose up -d db`, set `DATABASE_URL=postgresql+psycopg://aiguard:<secret>@localhost:55432/aiguard`,
+  run `python -m alembic upgrade head`, then the backend suite against it before promoting. SQLite+WAL
+  remains the dev default; do not claim production concurrency from SQLite tests.
+- **Stale-run recovery:** startup recovery now uses a `max(600s, 5×max_run_seconds)` no-progress
+  threshold across CREATED/VALIDATING/PLANNING/RUNNING/VERIFYING (WAITING_FOR_APPROVAL exempt),
+  sets `duration_ms`, and writes a `run.recovered` audit event. Steps are never replayed.
+- **External anchoring (future):** local signed anchors are tamper-evident only within DB trust
+  boundaries. Production setup: periodically export `GET /audit/anchors` heads to object-lock/WORM
+  storage (or a transparency log) with an independent key, and verify `(sequence_number, event_hash,
+  signature)` against the exported copies. No external anchor is configured today.

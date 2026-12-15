@@ -128,7 +128,7 @@ function VerdictPanel({ result, dryRun, beforeCount, role, busy }) {
 export default function Gateway() {
   const { user } = useAuth();
   const role = user?.role || 'admin';
-  const canExecute = role === 'admin';
+  const canExecute = ['admin', 'company_admin', 'platform_admin'].includes(role);
   const canEvaluate = ['admin', 'analyst'].includes(role);
   const [params] = useSearchParams();
   const { data, err, loading, reload } = useLoad(() => Promise.all([

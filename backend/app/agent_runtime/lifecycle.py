@@ -59,6 +59,20 @@ def transition(db: DbSession, run: AgentRun, target: str, *, event_type: str | N
         run.started_at = now()
     if target in TERMINAL:
         run.completed_at = now()
+        # Persist the real elapsed time so the workspace never shows an invented
+        # latency. Approval waits and planning-stage failures are included.
+        start_ref = run.started_at or run.created_at
+        if start_ref:
+            try:
+                started = datetime.fromisoformat(start_ref.replace("Z", "+00:00"))
+                ended = datetime.fromisoformat(run.completed_at.replace("Z", "+00:00"))
+                if started.tzinfo is None:
+                    started = started.replace(tzinfo=timezone.utc)
+                if ended.tzinfo is None:
+                    ended = ended.replace(tzinfo=timezone.utc)
+                run.duration_ms = max(0, round((ended - started).total_seconds() * 1000))
+            except (ValueError, TypeError):
+                pass
     db.flush()
     if emit:
         emit_event(db, run=run, event_type=event_type or f"RUN_{target}", data={"from": previous, **(data or {})})

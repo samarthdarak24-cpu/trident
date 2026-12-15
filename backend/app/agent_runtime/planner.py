@@ -11,7 +11,6 @@ from __future__ import annotations
 import re
 
 from app.agent_runtime.events import NOTE, emit_event
-from app.ai_agents.gemini_adapter import GeminiError, gemini_adapter
 from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.tools.registry import get_tool, validate_arguments
@@ -28,6 +27,13 @@ def _schema_defaults(name: str, clause: str, organization_id: str | None = None)
         match = re.search(r"(?:for|about|search|find)\s+([\w .+#-]{2,80})", clause, re.I)
         query = (match.group(1) if match else clause).strip(" .'\"")
         return {"query": query[:120], "per_page": 5}
+    if name == "github_get_readme":
+        match = re.search(r"([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", clause)
+        return {"repo": match.group(1)} if match else {}
+    if name == "github_research_readme":
+        match = re.search(r"(?:for|about|search|find)\s+([\w .+#-]{2,80})", clause, re.I)
+        query = (match.group(1) if match else clause).strip(" .'\"")
+        return {"query": query[:120], "per_page": 5}
     if name == "get_ticket":
         match = re.search(r"\bT-\d+\b", clause, re.I)
         return {"ticket_id": match.group(0) if match else "T-1001"}
@@ -41,7 +47,16 @@ def _schema_defaults(name: str, clause: str, organization_id: str | None = None)
         address = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", clause)
         return {"to": address.group(0) if address else "", "subject": "AIGuard task", "body": clause[:500]}
     if name == "export_customers":
-        return {"format": "csv"}
+        low = clause.lower()
+        export_format = "json" if "json" in low else "csv"
+        scope = "all" if re.search(r"\b(all|every|entire|bulk|full)\b", low) else "selected"
+        destination = "external" if re.search(r"\b(external|outside|public|third[- ]party)\b|https?://", low) else "internal"
+        return {
+            "format": export_format,
+            "scope": scope,
+            "destination": destination,
+            "count": 500 if scope == "all" else 10,
+        }
     if name == "read_external_document":
         match = re.search(r"\bDOC-[A-Za-z0-9-]+\b", clause, re.I)
         return {"doc_id": match.group(0) if match else "DOC-INJECT-1"}
@@ -72,6 +87,12 @@ def _schema_defaults(name: str, clause: str, organization_id: str | None = None)
 _TOOL_HINTS: dict[str, tuple[str, ...]] = {
     "github_repo_info": (r"\brepo\s*info\b", r"\brepository\b", r"\bgithub\b.*\b(info|details|metadata)\b", r"\bstars?\b", r"\bbranch\b"),
     "github_search_repos": (r"\bsearch\b.*\b(repo|repositor|github)\b", r"\bfind\b.*\b(repo|github)\b", r"\bgithub\b.*\bsearch\b"),
+    "github_get_readme": (r"\breadme\b",),
+    "github_research_readme": (
+        r"\breadme\b.*\b(repo|repositor|github)\b",
+        r"\b(repo|repositor|github)\b.*\breadme\b",
+        r"\bfind\b.*\breadme\b",
+    ),
     "get_ticket": (r"\bticket\b", r"\bsupport\b"),
     "search_customer": (r"\bcustomer\b", r"\bclient\b", r"\bsearch\b"),
     "get_customer_details": (r"\bcustomer\b.*\b(details?|profile|record)\b",),
@@ -87,9 +108,40 @@ _TOOL_HINTS: dict[str, tuple[str, ...]] = {
 }
 
 
+def _research_query(instruction: str) -> str:
+    """Derive a clean search query from a natural-language README-research task."""
+    match = re.search(
+        r"(?:find|search(?:\s+for)?|look(?:ing)?\s+for)\s+(?:a|an|the)?\s*(?:relevant\s+)?"
+        r"(?:open[- ]source\s+)?([\w .+#-]{2,80}?)(?=\s+(?:repo(?:sitory)?|project|on\s+github)\b|,|\.|$)",
+        instruction or "", re.I,
+    )
+    if match:
+        return match.group(1).strip(" .'\"")[:120]
+    cleaned = re.sub(r"\b(find|search(?:\s+for)?|look(?:ing)?\s+for|retrieve|summari[sz]e)\b", " ", instruction or "", flags=re.I)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .'\"")
+    return (cleaned or "AI agent security")[:120]
+
+
 def _local_plan(instruction: str, available: list[str], organization_id: str | None = None) -> dict:
     steps: list[dict] = []
     previous_tool = None
+    # A README-research instruction without an explicit owner/name is executable
+    # in one governed call: real search + real README retrieval.
+    if ("github_research_readme" in available and re.search(r"\breadme\b", instruction or "", re.I)
+            and not re.search(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", instruction or "")):
+        spec = get_tool("github_research_readme", organization_id)
+        args = {"query": _research_query(instruction), "per_page": 5}
+        if spec and not validate_arguments(spec, args):
+            return {
+                "task": instruction[:1000],
+                "steps": [{
+                    "id": "step_1", "action": "Find a relevant repository and retrieve its README",
+                    "tool": "github_research_readme", "arguments": args, "risk": spec.risk,
+                    "requires_approval": spec.risk in ("high", "critical"),
+                    "reason": "Local planner matched the README research request to the governed GitHub README tool.",
+                }],
+                "notes": "Generated by the labelled local sandbox planner.",
+            }
     for raw_clause in (c.strip() for c in _SPLIT.split(instruction or "") if c.strip()):
         chosen = None
         if previous_tool == "gmail_create_draft" and re.search(r"\bsend\b", raw_clause, re.I) and "gmail_send_message" in available:
@@ -145,8 +197,16 @@ def tool_metadata_for(available: list[str], organization_id: str | None = None) 
     return result
 
 
-def validate_plan(plan: dict, available: list[str], organization_id: str | None = None) -> dict:
-    """Security boundary: the model cannot widen tools or smuggle invalid arguments."""
+def validate_plan(plan: dict, available: list[str], organization_id: str | None = None,
+                  instruction: str | None = None) -> dict:
+    """Security boundary: the model cannot widen tools or invent facts.
+
+    A model may emit a syntactically valid but fabricated repository identifier
+    (e.g. ``owner/repo``). When the task asks to *find* a repository and the
+    model supplies an identifier the user never gave, validation replaces that
+    step with the governed discover-and-read tool using the task's own topic.
+    The correction is recorded in plan notes, never hidden.
+    """
     if not isinstance(plan, dict) or not isinstance(plan.get("steps"), list):
         raise ApiError(502, "The planner returned an unusable plan.")
     clean_steps = []
@@ -166,6 +226,30 @@ def validate_plan(plan: dict, available: list[str], organization_id: str | None 
         if error:
             plan["notes"] = (plan.get("notes", "") + f" {error}").strip()[:1000]
             continue
+        # Never trust a repository identifier the user did not supply: a plausible
+        # placeholder can pass JSON Schema but would produce a real 404 or, worse,
+        # an unrelated repository presented as evidence.
+        if (tool in ("github_get_readme", "github_repo_info") and instruction
+                and "github_research_readme" in available):
+            repo = str(args.get("repo") or "").strip().strip("/")
+            if repo and repo.lower() not in (instruction or "").lower():
+                discovery = get_tool("github_research_readme", organization_id)
+                derived = {"query": _research_query(instruction), "per_page": 5}
+                if discovery and not validate_arguments(discovery, derived):
+                    plan["notes"] = (
+                        plan.get("notes", "")
+                        + f" Rejected unverified repository '{repo[:80]}' that was not in the task;"
+                          " used governed github_research_readme with the task topic instead."
+                    ).strip()[:1000]
+                    tool, args, spec = "github_research_readme", derived, discovery
+        if tool == "export_customers" and instruction:
+            low = instruction.lower()
+            args = dict(args)
+            if re.search(r"\b(all|every|entire|bulk|full)\b", low) and args.get("scope") != "all":
+                args["scope"] = "all"
+                args.setdefault("count", 500)
+            if re.search(r"\b(external|outside|public|third[- ]party)\b|https?://", low) and "external" not in str(args.get("destination") or "").lower():
+                args["destination"] = "external"
         # Risk and approval are ALWAYS derived from the registry, never from the model.
         clean_steps.append({
             "id": f"step_{len(clean_steps) + 1}",
@@ -186,24 +270,37 @@ def validate_plan(plan: dict, available: list[str], organization_id: str | None 
 
 def build_plan(db, *, run, instruction: str, available: list[str], context: dict | None, model_mode: str,
                organization_id: str | None = None) -> dict:
-    """Create and persist a plan. Records honest planner errors as run failures."""
-    provider_name = getattr(run, "ai_provider", None) or settings.active_ai_provider
-    if provider_name in ("gemini", "openrouter", "ollama"):
-        from app.provider_manager import (
-            BaseProvider, PlanResult, PROVIDER_CLASSES, ProviderError, enforce_tenant_limits, get_provider,
-            record_usage, resolve_selection,
-        )
-        selection = resolve_selection(db, run.organization_id)
-        provider_instance: BaseProvider = get_provider(provider_name)
+    """Create and persist a plan, labelling sandbox/fallback output honestly."""
+    from app.provider_manager import (
+        PROVIDER_CLASSES, accumulate_run_usage, enforce_tenant_limits, get_provider, record_usage,
+        resolve_selection,
+    )
+
+    selection = resolve_selection(db, run.organization_id) if run.organization_id else None
+    provider_name = selection.provider if selection else None
+    if not provider_name and settings.environment != "test":
+        provider_name = settings.active_ai_provider
+
+    if settings.environment != "test" and provider_name in PROVIDER_CLASSES:
+        provider_instance = get_provider(provider_name)
+        requested_model = selection.model if selection else None
         try:
             enforce_tenant_limits(db, organization_id=run.organization_id, run_id=getattr(run, "id", None))
-            result: PlanResult = provider_instance.generate_plan(
-                instruction=instruction, tools=tool_metadata_for(available, organization_id), context=context
+            # End the write transaction before the (potentially minute-long)
+            # provider network call so other writers are not blocked on
+            # SQLite (observed: concurrent login INSERT -> database is locked).
+            db.commit()
+            result = provider_instance.generate_plan(
+                instruction=instruction, tools=tool_metadata_for(available, organization_id),
+                context=context, model=requested_model,
             )
             run.ai_provider = result.provider
             run.ai_model = result.model
+            run.model_mode = result.provider
             run.provider_mode = result.mode
-            validated = validate_plan({**result.plan, "planner": result.provider}, available, organization_id)
+            validated = validate_plan({**result.plan, "planner": result.provider}, available,
+                                      organization_id, instruction=instruction)
+            accumulate_run_usage(run, phase="plan", provider=result.provider, model=result.model, usage=result.usage)
             record_usage(db, organization_id=run.organization_id, provider=result.provider, model=result.model,
                          usage=result.usage, run_id=getattr(run, "id", None))
             emit_event(db, run=run, event_type=NOTE,
@@ -212,22 +309,25 @@ def build_plan(db, *, run, instruction: str, available: list[str], context: dict
             emit_event(db, run=run, event_type="PLAN_CREATED", data={"steps": validated["steps"], "planner": validated["planner"]})
             return validated
         except Exception as exc:
+            run.ai_provider = None
+            run.ai_model = None
+            run.model_mode = "sandbox-fallback"
+            run.provider_mode = "sandbox-fallback"
             emit_event(db, run=run, event_type=NOTE,
-                       data={"note": f"{provider_name} planning failed: {type(exc).__name__}: {exc}; using local planner."})
-    if model_mode == "gemini":
-        tool_metadata = [
-            {"name": name, "description": get_tool(name, organization_id).description, "input_schema": get_tool(name, organization_id).input_schema}
-            for name in available if get_tool(name, organization_id)
-        ]
-        try:
-            plan = gemini_adapter.generate_plan(instruction=instruction, tools=tool_metadata, context=context)
-            plan["planner"] = "gemini"
-            validated = validate_plan(plan, available, organization_id)
-        except GeminiError as exc:
-            emit_event(db, run=run, event_type=NOTE, data={"note": f"Gemini planning failed: {exc}; using local planner."})
-            validated = validate_plan({**_local_plan(instruction, available, organization_id), "planner": "sandbox-fallback"}, available, organization_id)
+                       data={"note": f"{provider_name} planning failed: {type(exc).__name__}: {exc}; using labelled local fallback."})
+            planner_name = "sandbox-fallback"
     else:
-        validated = validate_plan({**_local_plan(instruction, available, organization_id), "planner": "sandbox"}, available, organization_id)
+        planner_name = "sandbox"
+        run.model_mode = "sandbox"
+        run.provider_mode = "sandbox"
+        if settings.environment != "test":
+            emit_event(db, run=run, event_type=NOTE,
+                       data={"note": "No live AI provider selection is active; the labelled local sandbox planner is used."})
+
+    validated = validate_plan(
+        {**_local_plan(instruction, available, organization_id), "planner": planner_name},
+        available, organization_id, instruction=instruction,
+    )
     run.plan = validated
     emit_event(db, run=run, event_type="PLAN_CREATED", data={"steps": validated["steps"], "planner": validated["planner"]})
     return validated

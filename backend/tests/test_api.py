@@ -21,7 +21,7 @@ from app.audit import verify_events  # noqa: E402
 from app.ai_agents.langgraph_adapter import langgraph_adapter  # noqa: E402
 from app.database import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
-from app.models import ActionRequest, Approval, AuditEvent, SimulatedEmail  # noqa: E402
+from app.models import ActionRequest, Approval, AuditEvent, ExecutionRecord, SimulatedEmail  # noqa: E402
 
 API = "/api/v1"
 
@@ -64,7 +64,14 @@ def anon():
 
 
 def tool_count(client: TestClient, tool: str) -> int:
-    return client.get(f"{API}/system/health").json()["tools"].get(tool, 0)
+    # Invocation totals are tenant-private (no longer on public health);
+    # count persisted org-1 execution records directly — stronger evidence.
+    with SessionLocal() as db:
+        return db.query(ExecutionRecord).filter(
+            ExecutionRecord.organization_id == "org-1",
+            ExecutionRecord.tool_name == tool,
+            ExecutionRecord.invoked.is_(True),
+        ).count()
 
 
 def call_credit(client: TestClient, customer: str = "C-TEST") -> dict:
@@ -99,6 +106,81 @@ def test_disabled_account_cannot_log_in(admin, anon):
 
 
 # ---------------------------------------------------------------- gateway
+def test_public_demo_gateway_is_read_only(anon):
+    """TC-10/C4: the public preview must not be an unauthenticated execution bypass."""
+    before_ticket = tool_count(anon, "get_ticket")
+
+    def counts():
+        with SessionLocal() as db:
+            return tuple(db.query(model).count() for model in (
+                ActionRequest, Approval, ExecutionRecord, AuditEvent,
+            ))
+
+    before = counts()
+    allowed = anon.post(f"{API}/gateway/demo", json={
+        "agent": "SupportBot", "tool": "get_ticket", "args": {"ticket_id": "T-DEMO"},
+    })
+    assert allowed.status_code == 200
+    body = allowed.json()
+    assert body["simulation"] is True
+    assert body["request"] is None
+    assert body["approval"] is None
+    assert body["execution"]["invoked"] is False
+    assert body["decision"]["decision"] == "ALLOW"
+
+    review = anon.post(f"{API}/gateway/demo", json={
+        "agent": "FinanceBot", "tool": "update_credit_limit",
+        "args": {"customer_id": "C-DEMO", "new_limit": 5000},
+    })
+    assert review.status_code == 200
+    assert review.json()["decision"]["decision"] == "REQUIRE_APPROVAL"
+    assert review.json()["approval"] is None
+
+    assert counts() == before
+    assert tool_count(anon, "get_ticket") == before_ticket
+
+
+def test_policy_evaluation_failure_fails_closed(admin, monkeypatch):
+    """TC-09: a broken policy evaluator denies and never calls the adapter."""
+    import app.services as services
+
+    before = tool_count(admin, "get_ticket")
+
+    def broken_policy(*_args, **_kwargs):
+        raise RuntimeError("malformed policy condition")
+
+    monkeypatch.setattr(services, "evaluate_policy", broken_policy)
+    result = admin.post(f"{API}/gateway/execute", json={
+        "agent": "SupportBot", "tool": "get_ticket", "args": {"ticket_id": "T-FAILCLOSED"},
+    })
+    assert result.status_code == 200
+    body = result.json()
+    assert body["decision"]["decision"] == "DENY"
+    assert body["decision"]["reason_code"] == "POLICY_EVALUATION_FAILED"
+    assert body["execution"]["invoked"] is False
+    assert body["request"]["status"] == "denied"
+    assert tool_count(admin, "get_ticket") == before
+
+
+def test_dashboard_metrics_match_stored_requests(admin):
+    """TC-14: overview counts are derived from the caller's stored state, not demo data."""
+    org = admin.get(f"{API}/auth/me").json()["user"]["organization_id"]
+    with SessionLocal() as db:
+        rows = list(db.query(ActionRequest).filter(ActionRequest.organization_id == org).all())
+        audit_events = db.query(AuditEvent).filter(AuditEvent.organization_id == org).count()
+    summary = admin.get(f"{API}/dashboard/summary").json()
+    expected = {
+        "allowed": sum(r.decision == "ALLOW" for r in rows),
+        "denied": sum(r.decision == "DENY" for r in rows),
+        "review": sum(r.decision == "REQUIRE_APPROVAL" for r in rows),
+    }
+    assert summary["evaluated"] == len(rows)
+    for key, value in expected.items():
+        assert summary[key] == value
+    assert summary["decisionMix"] == expected
+    assert summary["auditEvents"] == audit_events
+
+
 def test_allow_executes_and_deny_never_executes(admin):
     before = tool_count(admin, "get_ticket")
     allowed = admin.post(f"{API}/gateway/execute", json={"agent": "SupportBot", "tool": "get_ticket", "args": {"ticket_id": "T-1"}}).json()
@@ -389,12 +471,13 @@ def test_mcp_discovery_against_a_real_server():
     import asyncio
 
     from app.ai_agents.mcp_adapter import MCPAdapter
+    from app.core.config import settings
 
     import sys
     server = Path(__file__).resolve().parents[1] / "mcp_demo_server.py"
     adapter = MCPAdapter()
-    # Spawn the interpreter running the tests so the SDK is importable on Windows.
-    adapter.command = f"{sys.executable} {server.as_posix()}"
+    # Prefer the operator-configured command so the trusted-command allowlist is honoured.
+    adapter.command = settings.mcp_server_command or f"{sys.executable} {server.as_posix()}"
     tools = asyncio.run(adapter.list_tools())
     names = {t["name"] for t in tools}
     assert {"echo_ticket", "customer_lookup"} <= names
@@ -465,3 +548,21 @@ def test_langgraph_agent_requires_an_admin(analyst, approver):
     body = {"task": "Read ticket T-1"}
     assert analyst.post(f"{API}/ai-agents/langgraph/run", json=body).status_code == 403
     assert approver.post(f"{API}/ai-agents/langgraph/run", json=body).status_code == 403
+
+
+def test_unhandled_500_includes_cors_only_for_allowed_origins(admin, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api import providers as providers_api
+
+    monkeypatch.setattr(providers_api, "record_test", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    client = TestClient(app, raise_server_exceptions=False)
+    client.cookies.update(admin.cookies)
+    res_ok_origin = client.post(f"{API}/providers/ollama/test", headers={"Origin": "http://localhost:8000"})
+    assert res_ok_origin.status_code == 500
+    assert res_ok_origin.headers.get("access-control-allow-origin") == "http://localhost:8000"
+    assert res_ok_origin.headers.get("access-control-allow-credentials") == "true"
+
+    res_bad_origin = client.post(f"{API}/providers/ollama/test", headers={"Origin": "https://evil.example"})
+    assert res_bad_origin.status_code == 403
+    assert res_bad_origin.headers.get("access-control-allow-origin") is None

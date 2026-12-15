@@ -6,16 +6,14 @@ import { Logo } from './ui';
 import { useAuth } from '../context/AuthContext';
 
 const NAV = [
-  ['Platform', '/platform'],
   ['How it works', '/how-it-works'],
-  ['Roles', '/roles'],
-  ['Pricing', '/pricing'],
+  ['Platform', '/platform'],
   ['FAQ', '/faq'],
 ];
 const FOOTER = [
-  ['Product', [['Platform', '/platform'], ['How it works', '/how-it-works'], ['Roles & access', '/roles'], ['Pricing', '/pricing']]],
-  ['Console', [['Overview', '/app'], ['Gateway', '/app/gateway'], ['Approvals', '/app/approvals'], ['Audit & integrity', '/app/audit']]],
-  ['Learn', [['FAQ', '/faq'], ['Help & glossary', '/app/help'], ['Sign in', '/login'], ['Demo accounts', '/login']]],
+  ['Product', [['How it works', '/how-it-works'], ['Platform', '/platform'], ['FAQ', '/faq']]],
+  ['Console', [['Overview', '/app'], ['Gateway', '/app/gateway'], ['Approvals', '/app/approvals'], ['Audit', '/app/audit']]],
+  ['Account', [['Sign in', '/login'], ['Create account', '/register']]],
 ];
 
 export default function PublicLayout() {
@@ -58,7 +56,7 @@ export default function PublicLayout() {
           <div className="flex flex-col gap-4 md:col-span-5 [&_span]:text-white">
             <Logo />
             <p className="max-w-sm text-body-md text-white/50">The security gateway for AI agents. Deterministic policy before execution, human approval for the sensitive, and verifiable evidence for everything.</p>
-            <span className="chip w-fit border border-white/10 bg-white/[.07] !text-[11px] text-white/70"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />Demo workspace · synthetic data only</span>
+            <span className="chip w-fit border border-white/10 bg-white/[.07] !text-[11px] text-white/70"><span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />Interactive product demo · sample data</span>
           </div>
           {FOOTER.map(([heading, links]) => (
             <div key={heading} className="flex flex-col gap-3 md:col-span-2">
@@ -70,7 +68,7 @@ export default function PublicLayout() {
         </div>
         <div className="border-t border-white/10">
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-3 px-5 py-5 text-body-sm text-white/40 lg:px-8">
-            <span>© 2026 AIGuard — hackathon MVP. Enforcement is server-side; claims are test-backed.</span>
+            <span>© 2026 AIGuard. All rights reserved.</span>
             <span className="font-mono text-[12px]">ALLOW → once · DENY → never · APPROVE → expires</span>
           </div>
         </div>

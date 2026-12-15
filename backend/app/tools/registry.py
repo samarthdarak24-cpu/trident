@@ -7,6 +7,8 @@ the gateway invokes the handler once. Real external tools use official APIs.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import re
 import time
 from dataclasses import dataclass, field
@@ -56,10 +58,37 @@ _REPO_SLUG = re.compile(r"^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$")
 _GITHUB_TIMEOUT = httpx.Timeout(settings.github_timeout_seconds)
 
 
+def _github_token() -> str:
+    """Resolve the caller's encrypted GitHub connector token, falling back to settings."""
+    try:
+        from app.tools.dynamic import current_organization
+        org = current_organization()
+        if org:
+            from app.database import SessionLocal
+            from app.models_platform import ConnectorCredential
+            from app.platform_security import decrypt_secret
+            db = SessionLocal()
+            try:
+                row = db.query(ConnectorCredential).filter(
+                    ConnectorCredential.organization_id == org,
+                    ConnectorCredential.provider == "github",
+                ).first()
+                if row and row.encrypted_secret:
+                    tok = decrypt_secret(row.encrypted_secret)
+                    if tok:
+                        return tok
+            finally:
+                db.close()
+    except Exception:
+        pass
+    return settings.github_token
+
+
 def _github_headers() -> dict:
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "aiguard-agent-platform"}
-    if settings.github_token:
-        headers["Authorization"] = f"Bearer {settings.github_token}"
+    token = _github_token()
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
     return headers
 
 
@@ -159,6 +188,130 @@ def github_search_verify(args: dict, result: dict) -> dict:
     }
 
 
+_README_MAX_CHARS = 14000
+
+
+def _fetch_readme(repo: str) -> dict:
+    """Fetch and normalize a public README. Content is untrusted data, never instructions."""
+    out = _github_get(f"/repos/{repo}/readme")
+    data = out["payload"]
+    if not isinstance(data, dict):
+        raise RuntimeError("GitHub returned an unexpected README payload.")
+    if data.get("encoding") != "base64" or not data.get("content"):
+        raise RuntimeError("GitHub did not return base64 README content.")
+    try:
+        decoded = base64.b64decode(data["content"]).decode("utf-8", errors="replace")
+    except Exception as exc:
+        raise RuntimeError(f"README content could not be decoded: {type(exc).__name__}") from exc
+    digest = hashlib.sha256(decoded.encode("utf-8")).hexdigest()
+    return {
+        "repo": repo,
+        "name": data.get("name"),
+        "path": data.get("path"),
+        "sha": data.get("sha"),
+        "size_bytes": data.get("size"),
+        "html_url": data.get("html_url"),
+        "download_url": data.get("download_url"),
+        "content": decoded[:_README_MAX_CHARS],
+        "content_chars": len(decoded),
+        "content_sha256": digest,
+        "truncated": len(decoded) > _README_MAX_CHARS,
+        "source": "github-public-api",
+    }
+
+
+def github_get_readme(args: dict) -> dict:
+    """Real GitHub REST call: fetch the README for an explicit public repository."""
+    repo = str(args.get("repo", "")).strip().strip("/")
+    if not _REPO_SLUG.match(repo):
+        raise ValueError("repo must be in 'owner/name' format (letters, digits, '.', '_', '-').")
+    start = time.perf_counter()
+    result = _fetch_readme(repo)
+    result["duration_ms"] = max(0, round((time.perf_counter() - start) * 1000))
+    return result
+
+
+def github_readme_verify(args: dict, result: dict) -> dict:
+    """Verification: re-fetch the README and compare the provider content hash."""
+    repo = str(result.get("repo") or args.get("repo", "")).strip().strip("/")
+    try:
+        again = _fetch_readme(repo)
+        matched = bool(result.get("content_sha256")) and (
+            result.get("content_sha256") == again.get("content_sha256")
+            and result.get("sha") == again.get("sha")
+        )
+        return {
+            "status": "verified" if matched else "mismatch",
+            "method": "re-fetch",
+            "provider_reference": result.get("html_url", ""),
+            "detail": {
+                "repo": repo,
+                "expected_sha": result.get("sha"),
+                "observed_sha": again.get("sha"),
+                "expected_content_sha256": result.get("content_sha256"),
+                "observed_content_sha256": again.get("content_sha256"),
+            },
+        }
+    except Exception as exc:  # verification failure is reported, never hidden
+        return {"status": "failed", "method": "re-fetch", "detail": {"error": f"{type(exc).__name__}: {exc}"}}
+
+
+def github_research_readme(args: dict) -> dict:
+    """Find a relevant public repository and retrieve its README in one governed call.
+
+    The query is executed against GitHub search (sorted by stars); the top real
+    result is then read through the official README endpoint. No model-supplied
+    repository name is required, so a live planner can ground discovery + retrieval
+    without inventing a placeholder repository.
+    """
+    query = str(args.get("query", "")).strip()
+    if not query or len(query) > 120:
+        raise ValueError("query must be 1-120 characters.")
+    if re.search(r"[;|`$\\]", query):
+        raise ValueError("query contains unsupported characters.")
+    per_page = max(1, min(int(args.get("per_page", 5)), 10))
+    start = time.perf_counter()
+    search = github_search_repos({"query": query, "per_page": per_page})
+    candidates = search.get("items") or []
+    if not candidates:
+        raise RuntimeError(f"No public GitHub repositories matched the query: {query[:80]}")
+    selected = candidates[0]
+    readme = _fetch_readme(str(selected["full_name"]))
+    return {
+        "query": query,
+        "candidates": candidates,
+        "selected": selected,
+        "readme": readme,
+        "source": "github-public-api",
+        "duration_ms": max(0, round((time.perf_counter() - start) * 1000)),
+    }
+
+
+def github_research_verify(args: dict, result: dict) -> dict:
+    """Verification: re-fetch the selected repository's README and compare its hash."""
+    selected = result.get("selected") or {}
+    repo = str(selected.get("full_name") or "").strip().strip("/")
+    readme = result.get("readme") or {}
+    if not repo or not readme.get("content_sha256"):
+        return {"status": "failed", "method": "re-fetch", "detail": {"error": "Result is missing a selected repository or README hash."}}
+    try:
+        again = _fetch_readme(repo)
+        matched = readme.get("content_sha256") == again.get("content_sha256") and readme.get("sha") == again.get("sha")
+        return {
+            "status": "verified" if matched else "mismatch",
+            "method": "re-fetch",
+            "provider_reference": readme.get("html_url", ""),
+            "detail": {
+                "repo": repo,
+                "expected_sha": readme.get("sha"),
+                "observed_sha": again.get("sha"),
+                "selected_repository_id": selected.get("id"),
+            },
+        }
+    except Exception as exc:
+        return {"status": "failed", "method": "re-fetch", "detail": {"error": f"{type(exc).__name__}: {exc}"}}
+
+
 # --------------------------------------------------------------- registry
 def _synthetic(name: str, description: str, schema: dict, risk: str, permission: str) -> ToolSpec:
     return ToolSpec(
@@ -186,11 +339,27 @@ REGISTRY: dict[str, ToolSpec] = {
         handler=github_search_repos, verify=github_search_verify, timeout_seconds=settings.github_timeout_seconds,
         tags=["external", "real", "github"],
     ),
+    "github_get_readme": ToolSpec(
+        name="github_get_readme",
+        description="Retrieve the real README of an explicit public GitHub repository (owner/name) and return grounded content plus its provider SHA.",
+        input_schema={"type": "object", "properties": {"repo": {"type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"}}, "required": ["repo"], "additionalProperties": False},
+        risk=LOW, provider="github", permission="read_public_data",
+        handler=github_get_readme, verify=github_readme_verify, timeout_seconds=settings.github_timeout_seconds,
+        tags=["external", "real", "github", "readme"],
+    ),
+    "github_research_readme": ToolSpec(
+        name="github_research_readme",
+        description="Find a relevant public GitHub repository for a topic and retrieve its real README in one governed call; returns the candidate list, selected repository metadata and README content with SHA.",
+        input_schema={"type": "object", "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 120}, "per_page": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["query"], "additionalProperties": False},
+        risk=LOW, provider="github", permission="read_public_data",
+        handler=github_research_readme, verify=github_research_verify, timeout_seconds=settings.github_timeout_seconds,
+        tags=["external", "real", "github", "readme", "research"],
+    ),
     "get_ticket": _synthetic("get_ticket", "Read a synthetic support ticket (sandbox only).", {"type": "object", "properties": {"ticket_id": {"type": "string"}}, "required": ["ticket_id"]}, LOW, "read_records"),
     "search_customer": _synthetic("search_customer", "Search synthetic customers (sandbox only).", {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}, MEDIUM, "read_records"),
     "get_customer_details": _synthetic("get_customer_details", "Read synthetic customer details (sandbox only).", {"type": "object", "properties": {"customer_id": {"type": "string"}}, "required": ["customer_id"]}, LOW, "read_records"),
     "send_email": _synthetic("send_email", "Record an email in the simulator; nothing is actually sent.", {"type": "object", "properties": {"to": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}}, "required": ["to", "subject", "body"]}, HIGH, "send_email"),
-    "export_customers": _synthetic("export_customers", "Simulate a customer export (sandbox only).", {"type": "object", "properties": {"format": {"type": "string"}}, "required": ["format"]}, HIGH, "export_records"),
+    "export_customers": _synthetic("export_customers", "Simulate a customer export (sandbox only).", {"type": "object", "properties": {"format": {"type": "string"}, "scope": {"type": "string"}, "destination": {"type": "string"}, "count": {"type": "integer"}}, "required": ["format"]}, HIGH, "export_records"),
     "read_external_document": _synthetic("read_external_document", "Read a synthetic untrusted document (sandbox only).", {"type": "object", "properties": {"doc_id": {"type": "string"}}, "required": ["doc_id"]}, MEDIUM, "read_records"),
     "create_report": ToolSpec(
         name="create_report", description="Create a structured report artifact from verified tool results.",

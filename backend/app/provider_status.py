@@ -118,7 +118,9 @@ def provider_overview(db: DbSession, organization_id: str) -> dict:
     github = connector("github", configured=True, live_ready=True, auth="optional token")
     github["status"] = (latest_test(db, organization_id, "github").status
                         if latest_test(db, organization_id, "github") else CONFIGURED_UNTESTED)
-    github["tools"] = ["github_repo_info", "github_search_repos"]
+    github["tools"] = [
+        "github_repo_info", "github_search_repos", "github_get_readme", "github_research_readme",
+    ]
 
     google = connector(
         "google_workspace", configured=bool(settings.google_configured or oauth.get("google_workspace")),
@@ -133,6 +135,7 @@ def provider_overview(db: DbSession, organization_id: str) -> dict:
         google["status"] = DISCONNECTED
 
     slack = connector("slack", configured=bool(connectors.get("slack")), live_ready=False, auth="required")
+    slack["detail"] = "NOT IMPLEMENTED: no Slack adapter exists in this codebase; placeholder row only, never connected."
     mcp = connector("mcp", configured=bool(settings.mcp_server_command), live_ready=False, auth="trusted command allowlist")
     mcp["discovered_tools"] = [
         {"name": r.tool_name, "server": r.server_key, "approved": r.approved, "enabled": r.enabled,

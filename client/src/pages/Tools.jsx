@@ -22,7 +22,7 @@ const FILTERS = [['ALL', 'All'], ['low', 'Low'], ['medium', 'Medium'], ['high', 
 
 export default function Tools() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
+  const isAdmin = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
   const { data, err, loading, reload } = useLoad(() => Promise.all([api.tools(), api.agents(), api.requests()]).then(([tools, agents, reqs]) => ({ tools, agents, reqs: reqs.items || [] })));
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('ALL');

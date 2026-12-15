@@ -58,10 +58,11 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
     agt = agt_adapter.status()
     opa_path = shutil.which("opa")
 
-    tools = db.query(ToolDefinition).order_by(ToolDefinition.name).all()
-    agents = db.query(Agent).order_by(Agent.name).all()
-    policies = db.query(Policy).all()
-    emails = db.query(SimulatedEmail).count()
+    org = user.organization_id
+    tools = db.query(ToolDefinition).filter(ToolDefinition.organization_id == org).order_by(ToolDefinition.name).all()
+    agents = db.query(Agent).filter(Agent.organization_id == org).order_by(Agent.name).all()
+    policies = db.query(Policy).filter(Policy.organization_id == org).all()
+    emails = db.query(SimulatedEmail).filter(SimulatedEmail.organization_id == org).count()
     audit = verify_chain(db, user.organization_id)
     anchors = verify_anchors(db, user.organization_id)
     registered = {
@@ -169,7 +170,7 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
                 **{k: tool[k] for k in ("id", "name", "description", "sensitivity", "adapter_name", "is_enabled", "invocations", "assigned_agents")},
                 "operations": tool.get("required_args") or [],
             }
-            for tool in (tool_dict(db, row) for row in tools)
+            for tool in (tool_dict(db, row, org) for row in tools)
         ],
         "adapters": [
             {
@@ -235,7 +236,7 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
             "scenarios": len(SCENARIOS),
             "categories": sorted({scenario["category"] for scenario in SCENARIOS}),
         },
-        "invocations": tool_invocations(db),
+        "invocations": tool_invocations(db, org),
         "external_integrations": {
             "count": len(registered),
             "items": [

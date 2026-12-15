@@ -43,7 +43,7 @@ export default function Evaluator() {
     {error && <ErrorBox e={error} />}
 
     <Panel icon={ClipboardList} title="Guided test scenarios" subtitle="Each runs through the real agent runtime and governance gateway">
-      {scenarios.loading && !scenarios.data ? <Loading /> : !scenarios.data?.items?.length ? <Empty title="No scenarios" sub="Restart the API to seed evaluator scenarios." /> :
+      {scenarios.loading && !scenarios.data ? <Loading /> : scenarios.error ? <ErrorBox e={scenarios.error} /> : !scenarios.data?.items?.length ? <Empty title="No scenarios" sub="Restart the API to seed evaluator scenarios." /> :
         <div className="space-y-4">
           {Object.entries(scenarios.data.items.reduce((acc, s) => { (acc[s.group || 'general'] ||= []).push(s); return acc; }, {})).map(([group, items]) => (
             <div key={group}>

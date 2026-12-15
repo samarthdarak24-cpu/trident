@@ -48,6 +48,17 @@ def new_company(client, prefix="co"):
     return body
 
 
+def _skip_if_external_rate_limit(run: dict) -> None:
+    """Skip a live-provider test when the external service rate-limited us.
+
+    This is an honest environmental skip, not a masked product failure: the
+    application itself must still have recorded the real rate-limit error.
+    """
+    detail = str(run.get("error") or "")
+    if run.get("state") == FAILED and "rate limit" in detail.lower():
+        pytest.skip(f"External provider rate limit: {detail[:160]}")
+
+
 # --------------------------------------------------------------- unit tests
 def test_state_transitions():
     assert can_transition(CREATED, VALIDATING)
@@ -86,6 +97,182 @@ def test_risk_is_registry_derived():
     assert get_tool("github_repo_info").risk == "low"
     assert get_tool("send_email").risk == "high"
     assert get_tool("delete_user") is None  # not in governed registry
+
+
+def test_validate_plan_replaces_invented_repository():
+    """A schema-valid but fabricated repo must never become evidence (live bug fix)."""
+    from app.agent_runtime.planner import validate_plan
+
+    available = ["github_get_readme", "github_research_readme", "create_report"]
+    plan = {
+        "task": "Find a public GitHub project related to AI-agent security and read its README",
+        "steps": [{
+            "tool": "github_get_readme", "action": "read README",
+            "arguments": {"repo": "owner/repo"}, "reason": "grounding",
+        }],
+        "notes": "",
+    }
+    clean = validate_plan(plan, available, instruction=plan["task"])
+    assert clean["steps"][0]["tool"] == "github_research_readme"
+    assert clean["steps"][0]["arguments"]["query"]
+    assert "Rejected unverified repository" in clean["notes"]
+
+    explicit = "Read the README of octocat/Hello-World"
+    plan2 = {"task": explicit, "steps": [{
+        "tool": "github_get_readme", "arguments": {"repo": "octocat/Hello-World"},
+    }], "notes": ""}
+    clean2 = validate_plan(plan2, available, instruction=explicit)
+    assert clean2["steps"][0]["tool"] == "github_get_readme"
+    assert clean2["steps"][0]["arguments"]["repo"] == "octocat/Hello-World"
+
+
+def test_ollama_health_requires_a_real_generation_probe(monkeypatch):
+    """connected_tested for Ollama must mean the model actually responds."""
+    from app import provider_manager
+
+    class _Resp:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    provider = provider_manager.OllamaProvider()
+    provider_manager.OllamaProvider._probe_cache.clear()
+    monkeypatch.setattr(
+        provider_manager.httpx, "get",
+        lambda url, timeout=None: _Resp({"models": [{"name": "qwen3.5:4b"}]}),
+    )
+
+    # Empty generation -> not healthy, however installed the model is.
+    monkeypatch.setattr(
+        provider_manager.httpx, "post",
+        lambda url, json=None, timeout=None: _Resp({"message": {"content": ""}}),
+    )
+    empty = provider.health_check("qwen3.5:4b")
+    assert empty["ok"] is False and empty["status"] == "service_unavailable"
+
+    # A real non-empty generation -> healthy.
+    monkeypatch.setattr(
+        provider_manager.httpx, "post",
+        lambda url, json=None, timeout=None: _Resp({
+            "message": {"content": "OK"}, "prompt_eval_count": 5, "eval_count": 2,
+        }),
+    )
+    ok = provider.health_check("qwen3.5:4b")
+    assert ok["ok"] is True and ok["status"] == "connected_tested" and ok["model"] == "qwen3.5:4b"
+
+    # Uninstalled model -> disconnected without any generation attempt.
+    missing = provider.health_check("qwen3.5:99b")
+    assert missing["ok"] is False and missing["status"] == "disconnected"
+
+
+def test_ollama_generate_plan_retries_invalid_json_once(monkeypatch):
+    """Small local models get one corrective retry; usage accumulates both calls."""
+    import json as _json
+
+    from app import provider_manager
+
+    provider = provider_manager.OllamaProvider()
+    monkeypatch.setattr(
+        provider, "health_check",
+        lambda model=None: {"ok": True, "model": "qwen3.5:4b", "detail": "ok"},
+    )
+    calls = {"n": 0}
+
+    def fake_chat(model, messages, fmt_json=False, timeout=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return "not json at all", {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        return _json.dumps({
+            "objective": "read readme",
+            "steps": [{"action": "read", "tool": "github_get_readme",
+                       "arguments": {"repo": "octocat/Hello-World"}, "reason": "requested"}],
+        }), {"prompt_tokens": 20, "completion_tokens": 7, "total_tokens": 27}
+
+    monkeypatch.setattr(provider, "_chat", fake_chat)
+    result = provider.generate_plan(
+        instruction="Read the README of octocat/Hello-World", tools=[], model="qwen3.5:4b",
+    )
+    assert calls["n"] == 2
+    assert result.plan["steps"][0]["tool"] == "github_get_readme"
+    assert result.usage["total_tokens"] == 42
+    assert result.provider == "ollama" and result.mode == "local"
+
+
+def test_openrouter_catalogue_cache_ttl_dedupe_and_stale_if_error(monkeypatch):
+    """Catalogue cache: TTL hit, expiry refetch, concurrent dedupe, stale-if-error."""
+    import threading
+    import time as _time
+
+    from app import provider_manager
+
+    class _Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"data": [{
+                "id": "x/free", "pricing": {"prompt": "0", "completion": "0"},
+                "supported_parameters": ["tools"], "context_length": 128000,
+            }]}
+
+    calls = {"n": 0}
+
+    def fake_get(url, timeout=None):
+        calls["n"] += 1
+        return _Resp()
+
+    monkeypatch.setattr(provider_manager.httpx, "get", fake_get)
+    prov = provider_manager.OpenRouterProvider()
+    first = prov._free_models()
+    second = prov._free_models()
+    assert calls["n"] == 1 and first == second and "x/free" in first
+    assert prov._free_cache_wall
+
+    # Expired entry refetches.
+    prov._free_cache_at = provider_manager.time.monotonic() - prov.CATALOGUE_TTL_SECONDS - 1
+    prov._free_models()
+    assert calls["n"] == 2
+
+    # Stale-if-error: a failed refresh returns the last good catalogue.
+    prov._free_cache_at = provider_manager.time.monotonic() - prov.CATALOGUE_TTL_SECONDS - 1
+
+    def boom(url, timeout=None):
+        raise RuntimeError("upstream down")
+
+    monkeypatch.setattr(provider_manager.httpx, "get", boom)
+    assert prov._free_models() == first
+
+    # Concurrent first loads dedupe to a single fetch.
+    slow_calls = {"n": 0}
+
+    def slow_get(url, timeout=None):
+        slow_calls["n"] += 1
+        _time.sleep(0.25)
+        return _Resp()
+
+    monkeypatch.setattr(provider_manager.httpx, "get", slow_get)
+    prov2 = provider_manager.OpenRouterProvider()
+    barrier = threading.Barrier(6)
+    results = []
+
+    def worker():
+        barrier.wait(timeout=10)
+        results.append(prov2._free_models())
+
+    threads = [threading.Thread(target=worker) for _ in range(5)]
+    for t in threads:
+        t.start()
+    barrier.wait(timeout=10)
+    for t in threads:
+        t.join(timeout=10)
+    assert slow_calls["n"] == 1
+    assert len(results) == 5 and all(r == first for r in results)
 
 
 # ------------------------------------------------------- registration/auth
@@ -144,6 +331,7 @@ def test_real_github_tool_end_to_end_with_verified_receipt(client):
     r = client.post(f"{API}/runs", json={"instruction": "Look up GitHub repo info for octocat/Hello-World"})
     assert r.status_code == 201, r.text
     run = r.json()
+    _skip_if_external_rate_limit(run)
     assert run["state"] == "COMPLETED"
     assert run["plan"]["planner"] in ("sandbox", "gemini", "sandbox-fallback")
     assert any(s["tool"] == "github_repo_info" and s["status"] == "succeeded" for s in run["steps"])
@@ -172,8 +360,206 @@ def test_real_github_search(client):
     new_company(client, "ghs")
     r = client.post(f"{API}/runs", json={"instruction": "Search GitHub repositories for langgraph"})
     run = r.json()
+    _skip_if_external_rate_limit(run)
     assert run["state"] == "COMPLETED"
     assert any(s["tool"] == "github_search_repos" and s["status"] == "succeeded" for s in run["steps"])
+
+
+def test_real_github_readme_tool_end_to_end_with_verified_receipt(client):
+    """A named repository README is fetched live, verified by re-fetch, and grounded."""
+    import httpx
+    try:
+        probe = httpx.get("https://api.github.com/repos/octocat/Hello-World/readme", timeout=8,
+                          headers={"User-Agent": "aiguard-test"})
+        if probe.status_code != 200:
+            pytest.skip("GitHub API not reachable")
+    except Exception:
+        pytest.skip("GitHub API not reachable")
+    new_company(client, "ghread")
+    r = client.post(f"{API}/runs", json={"instruction": "Retrieve the README for octocat/Hello-World"})
+    assert r.status_code == 201, r.text
+    run = r.json()
+    _skip_if_external_rate_limit(run)
+    assert run["state"] == COMPLETED
+    assert run["plan"]["planner"] == "sandbox"
+    assert run["model_mode"] == "sandbox"
+    step = next(s for s in run["steps"] if s["tool"] == "github_get_readme")
+    assert step["status"] == "succeeded"
+    assert step["decision"] == "ALLOW"
+    assert step["policy_reason"]
+    receipt = next(x for x in run["receipts"] if x["tool"] == "github_get_readme")
+    assert receipt["verification_status"] == "verified"
+    assert receipt["provider"] == "github"
+    assert receipt["tool_call_id"]
+    assert receipt["provider_reference"].startswith("https://github.com/")
+    result = next(x["result"] for x in run["results"] if x["tool_call_id"] == receipt["tool_call_id"])
+    assert result["content_chars"] > 0
+    assert result["content"]
+    assert result["content_sha256"]
+    # The local final answer is labelled and includes grounded README facts.
+    assert "Grounded facts" in run["final_answer"]
+    assert result["name"] in run["final_answer"]
+
+
+def test_real_github_readme_research_uses_governed_combined_tool(client):
+    """Find a relevant repository and read its README in one real governed call."""
+    import httpx
+    try:
+        probe = httpx.get("https://api.github.com/search/repositories?q=AI+agent+security&per_page=1", timeout=8,
+                          headers={"User-Agent": "aiguard-test"})
+        if probe.status_code != 200:
+            pytest.skip("GitHub API not reachable")
+    except Exception:
+        pytest.skip("GitHub API not reachable")
+    new_company(client, "ghresearch")
+    instruction = ("Find a relevant AI agent security repository on GitHub, retrieve its README, "
+                   "and summarize the key grounded facts from it.")
+    r = client.post(f"{API}/runs", json={"instruction": instruction})
+    assert r.status_code == 201, r.text
+    run = r.json()
+    _skip_if_external_rate_limit(run)
+    assert run["state"] == COMPLETED
+    step = next(s for s in run["steps"] if s["tool"] == "github_research_readme")
+    assert step["status"] == "succeeded"
+    receipt = next(x for x in run["receipts"] if x["tool"] == "github_research_readme")
+    assert receipt["verification_status"] == "verified"
+    result = next(x["result"] for x in run["results"] if x["tool_call_id"] == receipt["tool_call_id"])
+    assert result["selected"]["full_name"]
+    assert result["readme"]["content"]
+    assert result["readme"]["content_sha256"]
+    assert "Grounded facts" in run["final_answer"]
+
+
+def test_gateway_execute_is_tenant_scoped(client, monkeypatch):
+    """The authenticated gateway must never resolve an agent from another tenant."""
+    from app.api import gateway as gateway_module
+    from app.database import SessionLocal
+    from app.models import User
+
+    body = new_company(client, "gwscope")
+    with SessionLocal() as db:
+        db.query(User).filter(User.id == body["user"]["id"]).update({"role": "admin"})
+        db.commit()
+    captured = {}
+
+    def fake_run_gateway(db, **kwargs):
+        captured.update(kwargs)
+        return {
+            "request": {}, "decision": {"decision": "ALLOW", "reason_code": "TEST", "reason": "test"},
+            "execution": {"tool": kwargs.get("tool_name"), "invoked": False}, "approval": None,
+        }
+
+    monkeypatch.setattr(gateway_module, "run_gateway", fake_run_gateway)
+    r = client.post(f"{API}/gateway/execute", json={
+        "agent": "AIGuardAgent", "tool": "get_ticket", "args": {"ticket_id": "T-1"},
+    })
+    assert r.status_code == 200, r.text
+    assert captured["organization_id"] == body["organization"]["id"]
+
+
+def test_action_request_read_is_tenant_scoped(client):
+    """A request id from another tenant is not readable, even by an admin."""
+    from app.database import SessionLocal
+    from app.models import ActionRequest
+
+    tenant_a = new_company(client, "reqa")
+    tenant_b = new_company(client, "reqb")
+    request_id = f"req-cross-{uuid.uuid4().hex[:8]}"
+    with SessionLocal() as db:
+        db.add(ActionRequest(
+            id=request_id, organization_id=tenant_a["organization"]["id"],
+            agent_name="AIGuardAgent", tool_name="get_ticket", arguments={"ticket_id": "T-1"},
+            arguments_preview={"ticket_id": "T-1"}, arguments_hash="0" * 64,
+            decision="ALLOW", reason_code="WITHIN_ASSIGNED_SCOPE", reason="test",
+            policy_id="pol-test", policy_version=1, status="succeeded",
+            created_at="2026-01-01T00:00:00Z",
+        ))
+        db.commit()
+
+    # tenant B is the current session and must not see tenant A's request.
+    assert client.get(f"{API}/action-requests/{request_id}").status_code == 404
+
+    # The owning tenant can still read it.
+    client.post(f"{API}/auth/login", json={
+        "email": tenant_a["user"]["email"], "password": "strongpass123",
+    })
+    assert client.get(f"{API}/action-requests/{request_id}").status_code == 200
+
+
+def test_run_model_mode_reflects_selected_provider_before_planning(client):
+    """A selected provider is recorded honestly at run creation (no live call here)."""
+    from app.database import SessionLocal
+    from app.models import User
+    from app.models_platform import ProviderSelection
+    from app.agent_runtime.orchestrator import create_run
+
+    body = new_company(client, "psel")
+    with SessionLocal() as db:
+        user = db.get(User, body["user"]["id"])
+        db.add(ProviderSelection(
+            id=f"psel-test-{uuid.uuid4().hex[:8]}", organization_id=body["organization"]["id"],
+            provider="openrouter", model="openrouter/free", selected_by=user.id,
+            created_at="2026-01-01T00:00:00Z", updated_at="2026-01-01T00:00:00Z",
+        ))
+        db.commit()
+        run = create_run(db, user=user, instruction="Retrieve the README for octocat/Hello-World")
+        assert run.model_mode == "openrouter"
+
+
+def test_gateway_records_unexpected_handler_exception(client, monkeypatch):
+    """Any handler exception becomes a failed governed request; it is never reported as success."""
+    from app.database import SessionLocal
+    from app.models import ActionRequest, AuditEvent, User
+    from app.services import run_gateway
+    from app.tools.registry import REGISTRY
+
+    body = new_company(client, "gatexc")
+    org = body["organization"]["id"]
+
+    def boom(args):
+        raise TypeError("unexpected handler bug")
+
+    monkeypatch.setattr(REGISTRY["github_repo_info"], "handler", boom)
+    with SessionLocal() as db:
+        out = run_gateway(db, agent_name="AIGuardAgent", tool_name="github_repo_info",
+                          args={"repo": "octocat/Hello-World"}, organization_id=org)
+        assert out["decision"]["decision"] == "ALLOW"
+        assert out["execution"]["invoked"] is False
+        assert out["execution"]["error"].startswith("TypeError")
+        request = db.get(ActionRequest, out["request"]["id"])
+        assert request.status == "failed"
+        assert request.reason_code == "TOOL_EXECUTION_FAILED"
+        failed = db.query(AuditEvent).filter(
+            AuditEvent.organization_id == org, AuditEvent.event_type == "tool.failed"
+        ).first()
+        assert failed is not None
+
+
+def test_governance_tool_lookup_is_tenant_scoped(client):
+    """A tool definition from another tenant cannot authorize execution here."""
+    from app.database import SessionLocal
+    from app.models import Agent, AgentToolPermission, ToolDefinition, uid
+    from app.services import run_gateway
+
+    tenant_a = new_company(client, "scopeda")
+    tenant_b = new_company(client, "scopedb")
+    with SessionLocal() as db:
+        db.add(ToolDefinition(
+            id=uid("tool-"), organization_id=tenant_a["organization"]["id"],
+            name="cross_tenant_probe", description="exists only in tenant A",
+            sensitivity="low", required_args=[], args_schema={"type": "object", "properties": {}},
+            adapter_name="sandbox", is_enabled=True, created_at="2026-01-01T00:00:00Z",
+        ))
+        agent_b = db.query(Agent).filter(
+            Agent.organization_id == tenant_b["organization"]["id"], Agent.name == "AIGuardAgent"
+        ).first()
+        db.add(AgentToolPermission(agent_id=agent_b.id, tool_name="cross_tenant_probe"))
+        db.commit()
+        out = run_gateway(db, agent_name="AIGuardAgent", tool_name="cross_tenant_probe",
+                          args={}, organization_id=tenant_b["organization"]["id"])
+        assert out["decision"]["decision"] == "DENY"
+        assert out["decision"]["reason_code"] == "UNKNOWN_TOOL"
+        assert out["execution"]["invoked"] is False
 
 
 # ---------------------------------------------------------------- approvals
@@ -222,6 +608,179 @@ def test_cross_tenant_run_and_approval_isolation(client):
     assert client.get(f"{API}/runs/{rid}/evidence").status_code == 404
     assert len(client.get(f"{API}/approvals").json()) == 0
     assert approvals_a  # A really had an approval; B cannot see it
+
+
+def test_dashboard_reports_and_audit_are_tenant_scoped(client):
+    """Overview, report and audit aggregates must only include the caller's tenant."""
+    from app.database import SessionLocal
+    from app.models import ActionRequest, AuditEvent, User
+
+    tenant_a = new_company(client, "dasha")
+    with SessionLocal() as db:
+        db.query(User).filter(User.id == tenant_a["user"]["id"]).update({"role": "admin"})
+        db.commit()
+    allowed = client.post(f"{API}/gateway/execute", json={
+        "agent": "AIGuardAgent", "tool": "get_ticket", "args": {"ticket_id": "T-DASH-A"},
+    })
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["decision"]["decision"] == "ALLOW"
+    assert client.post(f"{API}/audit/verify").status_code == 200
+    anchor_a = client.post(f"{API}/audit/anchor", json={"note": "tenant a checkpoint"})
+    assert anchor_a.status_code == 200, anchor_a.text
+
+    tenant_b = new_company(client, "dashb")
+    b_id = tenant_b["organization"]["id"]
+    with SessionLocal() as db:
+        db.query(User).filter(User.id == tenant_b["user"]["id"]).update({"role": "admin"})
+        db.commit()
+        b_requests = db.query(ActionRequest).filter(ActionRequest.organization_id == b_id).count()
+        b_events = db.query(AuditEvent).filter(AuditEvent.organization_id == b_id).count()
+
+    summary = client.get(f"{API}/dashboard/summary").json()
+    assert summary["evaluated"] == b_requests
+    assert summary["auditEvents"] == b_events
+    assert all(row["organization_id"] == b_id for row in client.get(f"{API}/dashboard/activity").json())
+
+    report = client.get(f"{API}/reports/summary").json()
+    assert report["evaluated"] == b_requests
+
+    # Tenant A's anchor must not be visible to tenant B.
+    assert client.get(f"{API}/audit/anchors").json() == []
+
+    checked = client.post(f"{API}/audit/verify").json()
+    assert checked["ok"] is True and checked["checked"] == b_events
+
+    export = client.post(f"{API}/reports/export", json={"format": "json"}).json()
+    assert export["events"] and all(e["organization_id"] == b_id for e in export["events"])
+    assert export["summary"]["evaluated"] == b_requests
+
+    anchor_b = client.post(f"{API}/audit/anchor", json={"note": "tenant b checkpoint"})
+    assert anchor_b.status_code == 200, anchor_b.text
+    assert [a["id"] for a in client.get(f"{API}/audit/anchors").json()] == [anchor_b.json()["id"]]
+
+    # Tenant A still sees only its own chain and anchor.
+    client.post(f"{API}/auth/login", json={
+        "email": tenant_a["user"]["email"], "password": "strongpass123",
+    })
+    assert [a["id"] for a in client.get(f"{API}/audit/anchors").json()] == [anchor_a.json()["id"]]
+
+
+def _promote_to_admin(client, tenant_body):
+    """Registry writes require the legacy admin role; promote a fresh tenant admin."""
+    from app.database import SessionLocal
+    from app.models import User
+
+    with SessionLocal() as db:
+        db.query(User).filter(User.id == tenant_body["user"]["id"]).update({"role": "admin"})
+        db.commit()
+    client.post(f"{API}/auth/login", json={
+        "email": tenant_body["user"]["email"], "password": "strongpass123",
+    })
+
+
+def test_tools_integrations_workspace_are_tenant_scoped(client):
+    """Org B must not list, read or modify Org A's tools/agents/integrations/workspace records."""
+    from app.database import SessionLocal
+    from app.models import ToolDefinition
+
+    suffix = uuid.uuid4().hex[:6]
+    tool_name = f"iso_tool_{suffix}"
+    agent_name = f"IsoAgent{suffix}"
+
+    tenant_a = new_company(client, "toolA")
+    a_org = tenant_a["organization"]["id"]
+    _promote_to_admin(client, tenant_a)
+    tool_resp = client.post(f"{API}/tools", json={
+        "name": tool_name, "description": "Tenant A secret tool",
+        "sensitivity": "low", "required_args": [], "is_enabled": True,
+    })
+    assert tool_resp.status_code == 201, tool_resp.text
+    a_tool = tool_resp.json()
+    assert a_tool["organization_id"] == a_org
+    agent_resp = client.post(f"{API}/agents", json={
+        "name": agent_name, "description": "Tenant A agent", "tools": [tool_name],
+    })
+    assert agent_resp.status_code == 201, agent_resp.text
+    a_agent = agent_resp.json()
+    assert a_agent["organization_id"] == a_org
+    a_email = tenant_a["user"]["email"]
+
+    # Tenant B (also admin) sees none of A's catalogue records.
+    tenant_b = new_company(client, "toolB")
+    b_org = tenant_b["organization"]["id"]
+    _promote_to_admin(client, tenant_b)
+
+    b_tools = client.get(f"{API}/tools").json()
+    assert tool_name not in {t["name"] for t in b_tools}
+    assert all(t["organization_id"] == b_org for t in b_tools)
+
+    # A caller-supplied organization filter must not widen the scope.
+    sneaky = client.get(f"{API}/tools", params={"organization_id": a_org}).json()
+    assert tool_name not in {t["name"] for t in sneaky}
+    assert all(t["organization_id"] == b_org for t in sneaky)
+
+    # Single-record reads and writes against A's records fail as not-found.
+    assert client.get(f"{API}/tools/{a_tool['id']}").status_code == 404
+    assert client.patch(
+        f"{API}/tools/{a_tool['id']}", json={"description": "pwned by B"}
+    ).status_code == 404
+    assert client.get(f"{API}/agents/{a_agent['id']}").status_code == 404
+    assert client.patch(
+        f"{API}/agents/{a_agent['id']}", json={"name": "PwnedAgent"}
+    ).status_code == 404
+    assert client.put(
+        f"{API}/agents/{a_agent['id']}/permissions", json=[tool_name]
+    ).status_code == 404
+
+    b_agents = client.get(f"{API}/agents").json()
+    assert agent_name not in {a["name"] for a in b_agents}
+    assert all(a["organization_id"] == b_org for a in b_agents)
+
+    integrations_b = client.get(f"{API}/integrations").json()
+    assert integrations_b["organization_id"] == b_org
+    assert tool_name not in {t["name"] for t in integrations_b["protected_tools"]}
+    assert {t["id"] for t in integrations_b["protected_tools"]} <= {t["id"] for t in b_tools}
+    assert integrations_b["database"]["tools"] == len(b_tools)
+    assert tool_name not in integrations_b["invocations"]
+
+    workspace_b = client.get(f"{API}/workspace").json()
+    assert tool_name not in {t["name"] for t in workspace_b["tools"]}
+    assert agent_name not in {a["name"] for a in workspace_b["agents"]}
+
+    health_b = client.get(f"{API}/system/health").json()
+    with SessionLocal() as db:
+        own_tools = db.query(ToolDefinition).filter(
+            ToolDefinition.organization_id == b_org
+        ).count()
+    assert health_b["counts"]["tools"] == own_tools
+    assert tool_name not in health_b["tools"]
+
+    # Tenant A still has legitimate access, and B's failed patch changed nothing.
+    client.post(f"{API}/auth/login", json={"email": a_email, "password": "strongpass123"})
+    own = client.get(f"{API}/tools/{a_tool['id']}")
+    assert own.status_code == 200, own.text
+    assert own.json()["description"] == "Tenant A secret tool"
+    assert tool_name in {t["name"] for t in client.get(f"{API}/tools").json()}
+    assert agent_name in {a["name"] for a in client.get(f"{API}/agents").json()}
+    integrations_a = client.get(f"{API}/integrations").json()
+    assert tool_name in {t["name"] for t in integrations_a["protected_tools"]}
+
+
+def test_public_health_discloses_no_tenant_data(client):
+    """Anonymous health is service-level only; tenant detail requires a session."""
+    import json as _json
+
+    with TestClient(app) as anon:
+        resp = anon.get(f"{API}/system/health")
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert set(body.keys()) <= {"status", "service", "mode", "checks", "time"}
+        assert "counts" not in body
+        assert "tools" not in body
+        assert "organization" not in _json.dumps(body).lower()
+        ready = anon.get(f"{API}/system/ready")
+        assert ready.status_code == 200
+        assert set(ready.json().keys()) == {"ready", "time"}
 
 
 def test_legacy_workspace_threads_are_tenant_scoped(client):
@@ -294,3 +853,25 @@ def test_connectors_honest_status_and_registry(client):
     assert google["status"] == "disconnected"
     tools = client.get(f"{API}/connectors/registry/tools").json()["tools"]
     assert any(t["name"] == "github_repo_info" and not t["synthetic"] for t in tools)
+
+
+def test_group_f_deny_export_hard_denies_without_approval(client):
+    """Group F deny-export must return DENY (BULK_EXPORT_PROHIBITED), never REQUIRE_APPROVAL."""
+    assert client.post(f"{API}/auth/evaluator-login").status_code == 200
+    before_approvals = len(client.get(f"{API}/approvals").json())
+    res = client.post(f"{API}/evaluations/scenarios/deny-export/run")
+    assert res.status_code == 201, res.text
+    run = res.json()
+    assert run["state"] == "COMPLETED"
+    step = next(s for s in run["steps"] if s["tool"] == "export_customers")
+    assert step["status"] == "denied"
+    assert step["decision"] == "DENY"
+    assert step["reason_code"] == "BULK_EXPORT_PROHIBITED"
+    assert step["approval_id"] is None
+    receipt = next(r for r in run["receipts"] if r["tool"] == "export_customers")
+    assert receipt["status"] == "blocked"
+    assert len(client.get(f"{API}/approvals").json()) == before_approvals
+    # Small internal export still requires human approval rather than hard-deny.
+    small = client.post(f"{API}/runs", json={"instruction": "Export selected customer as CSV"})
+    assert small.status_code == 201
+    assert small.json()["state"] == "WAITING_FOR_APPROVAL"

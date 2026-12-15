@@ -46,6 +46,7 @@ class Invitation(Base):
 class PasswordResetToken(Base):
     __tablename__ = "password_reset_tokens"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("rst-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[str] = mapped_column(String(40))
@@ -56,6 +57,7 @@ class PasswordResetToken(Base):
 class EmailVerificationToken(Base):
     __tablename__ = "email_verification_tokens"
     id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("emv-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     expires_at: Mapped[str] = mapped_column(String(40))

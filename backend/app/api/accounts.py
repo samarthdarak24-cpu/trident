@@ -105,7 +105,7 @@ def register(body: RegisterIn, db: DbSession = Depends(get_db)):
     ensure_org_agent(db, org.id)
     verify_raw, verify_hash = new_token()
     db.add(EmailVerificationToken(
-        id=uid("emv-"), user_id=user.id, token_hash=verify_hash,
+        id=uid("emv-"), organization_id=org.id, user_id=user.id, token_hash=verify_hash,
         expires_at=utc_after(86400), created_at=now(),
     ))
     append_audit(db, event_type="auth.register", organization_id=org.id, actor_type="user",
@@ -150,7 +150,7 @@ def forgot_password(body: ForgotIn, db: DbSession = Depends(get_db)):
     raw, hashed = new_token()
     from app.platform_security import utc_after
     db.add(PasswordResetToken(
-        id=uid("rst-"), user_id=user.id, token_hash=hashed, expires_at=utc_after(3600), created_at=now(),
+        id=uid("rst-"), organization_id=user.organization_id, user_id=user.id, token_hash=hashed, expires_at=utc_after(3600), created_at=now(),
     ))
     append_audit(db, event_type="auth.password_reset_requested", organization_id=user.organization_id,
                  actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="RESET_REQUESTED")

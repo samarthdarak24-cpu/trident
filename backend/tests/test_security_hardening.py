@@ -68,8 +68,16 @@ def test_secret_encryption_roundtrip_and_redaction():
     assert masked["nested"]["safe"] == "value"
 
 
-def test_unknown_or_disabled_tool_fails_closed_in_dispatch():
+def test_unknown_or_disabled_tool_fails_closed_in_dispatch(monkeypatch):
+    from dataclasses import replace
+
+    from app.core.config import settings as base_settings
     from app.governance import dispatch_tool
+
+    # Disabled-browser behavior must not depend on the developer's local .env.
+    monkeypatch.setattr(
+        "app.tools.registry.settings", replace(base_settings, enable_browser=False)
+    )
     with pytest.raises(RuntimeError):
         dispatch_tool("browser_extract", {})
     with pytest.raises(RuntimeError):
@@ -86,3 +94,58 @@ def test_production_guard_requires_mcp_allowlist_and_browser_domains():
     issues = " ".join(risky.production_issues)
     assert "MCP_ALLOWED_COMMANDS" in issues
     assert "BROWSER_ALLOWED_DOMAINS" in issues
+
+
+def test_browser_selector_with_multiple_matches_uses_first(monkeypatch):
+    """A CSS selector matching several nodes must not fail extraction (DEF-20)."""
+    from types import SimpleNamespace
+    from dataclasses import replace
+
+    from app.core.config import settings as base_settings
+    from app.tools.browser import BrowserAdapter
+
+    class FakeLocator:
+        def __init__(self, selector):
+            self.selector = selector
+            self.used_first = False
+
+        @property
+        def first(self):
+            self.used_first = True
+            return self
+
+        def inner_text(self, timeout=None):
+            return "first matching paragraph"
+
+    class FakePage:
+        def __init__(self):
+            self.locators = []
+
+        def goto(self, url, **kwargs):
+            return SimpleNamespace(status=200)
+
+        @property
+        def url(self):
+            return "https://example.com/"
+
+        def locator(self, selector):
+            loc = FakeLocator(selector)
+            self.locators.append(loc)
+            return loc
+
+        def title(self):
+            return "Example Domain"
+
+    page = FakePage()
+    context = SimpleNamespace(new_page=lambda: page, close=lambda: None)
+    browser = SimpleNamespace(new_context=lambda: context, close=lambda: None, version="test")
+
+    monkeypatch.setattr(
+        "app.tools.browser.settings",
+        replace(base_settings, enable_browser=True, browser_allowed_domains=("example.com",), tool_timeout_seconds=5),
+    )
+    adapter = BrowserAdapter()
+    monkeypatch.setattr(adapter, "_launch", lambda: (SimpleNamespace(stop=lambda: None), browser))
+    result = adapter.capture(url="https://example.com", selector="p")
+    assert result["text"] == "first matching paragraph"
+    assert page.locators[0].used_first is True

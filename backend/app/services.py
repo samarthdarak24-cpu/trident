@@ -11,7 +11,9 @@ from sqlalchemy.orm import Session as DbSession
 from app.audit import append_audit, args_hash, verify_chain
 from app.core.config import settings
 from app.core.utils import now
-from app.governance import SCENARIOS, dispatch_tool, evaluate_policy, invocation_count, risk_for_tool
+from app.governance import (
+    SCENARIOS, PolicyDecision, dispatch_tool, evaluate_policy, invocation_count, risk_for_tool,
+)
 from app.models import (
     ActionRequest, Agent, AgentToolPermission, Approval, AuditEvent, ExecutionRecord,
     Notification, Organization, Policy, PolicyVersion, SecurityTestResult, SecurityTestRun,
@@ -29,8 +31,11 @@ def mask_args(value):
     return value
 
 
-def tool_invocations(db: DbSession) -> dict:
-    return {t.name: invocation_count(db, t.name) for t in db.query(ToolDefinition).all()}
+def tool_invocations(db: DbSession, organization_id: str | None = None) -> dict:
+    query = db.query(ToolDefinition)
+    if organization_id:
+        query = query.filter(ToolDefinition.organization_id == organization_id)
+    return {t.name: invocation_count(db, t.name, organization_id) for t in query.all()}
 
 
 def _agent_by_name(db: DbSession, name: str, organization_id: str | None = None) -> Agent | None:
@@ -68,7 +73,18 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
                 "toolInvocations": tool_invocations(db),
                 "idempotent_replay": True,
             }
-    decision = evaluate_policy(db, agent=agent, tool_name=tool_name, args=args, organization_id=org)
+    try:
+        decision = evaluate_policy(db, agent=agent, tool_name=tool_name, args=args, organization_id=org)
+    except Exception as exc:
+        # C4 fail-closed: an unavailable, malformed or raising policy evaluator
+        # must never fall through to tool execution. Record an explicit DENY.
+        decision = PolicyDecision(
+            decision="DENY",
+            reason_code="POLICY_EVALUATION_FAILED",
+            reason=f"Policy evaluation failed ({type(exc).__name__}); the protected tool was not called.",
+            policy_id="pol-unassigned",
+            policy_version=1,
+        )
     request = ActionRequest(
         id=uid("req-"), organization_id=org, agent_id=agent.id if agent else None,
         agent_name=agent.name if agent else agent_name, tool_name=tool_name,
@@ -86,10 +102,12 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
         # existing fixtures. A failure is reported honestly, never faked.
         try:
             result = dispatch_tool(tool_name, args, org)
-        except (ValueError, RuntimeError) as exc:
+        except Exception as exc:
+            # Any handler failure is a governed failed execution, recorded with
+            # its real exception type. Nothing is reported as success.
             request.status = "failed"
             request.reason_code = "TOOL_EXECUTION_FAILED"
-            request.reason = f"{type(exc).__name__}: {exc}"
+            request.reason = f"{type(exc).__name__}: {exc}"[:800]
             append_audit(
                 db, event_type="tool.failed", organization_id=org, actor_type="agent",
                 actor_id=agent.id if agent else agent_name, action_request_id=request.id,
@@ -119,7 +137,9 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
         execution = {"tool": tool_name, "invoked": False, "note": "Protected tool was NOT called. The invocation counter in System health is the proof."}
     else:
         request.status = "awaiting_approval"
-        tool = db.query(ToolDefinition).filter(ToolDefinition.name == tool_name).first()
+        tool = db.query(ToolDefinition).filter(
+            ToolDefinition.organization_id == org, ToolDefinition.name == tool_name
+        ).first()
         approval = Approval(
             organization_id=org, action_request_id=request.id, agent_id=request.agent_id,
             agent_name=request.agent_name, tool_name=tool_name, arguments=args,
@@ -429,8 +449,11 @@ def verify_events_raw(events: list[dict]) -> dict:
     return verify_events(events)
 
 
-def latency_stats(db: DbSession) -> dict:
-    values = sorted(r.duration_ms for r in db.query(ActionRequest).all() if r.duration_ms is not None)
+def latency_stats(db: DbSession, organization_id: str | None = None) -> dict:
+    query = db.query(ActionRequest)
+    if organization_id:
+        query = query.filter(ActionRequest.organization_id == organization_id)
+    values = sorted(r.duration_ms for r in query.all() if r.duration_ms is not None)
     if not values:
         return {"measured": 0, "p50": None, "p95": None}
     def at(p: float) -> int:
@@ -438,15 +461,31 @@ def latency_stats(db: DbSession) -> dict:
     return {"measured": len(values), "p50": at(0.5), "p95": at(0.95)}
 
 
-def approval_stats(db: DbSession) -> dict:
+def approval_stats(db: DbSession, organization_id: str | None = None) -> dict:
     by = {"pending": 0, "consumed": 0, "rejected": 0, "expired": 0, "invalidated": 0}
-    for approval in db.query(Approval).all():
+    query = db.query(Approval)
+    if organization_id:
+        query = query.filter(Approval.organization_id == organization_id)
+    for approval in query.all():
         by[approval.status] = by.get(approval.status, 0) + 1
     return by
 
 
-def dashboard_summary(db: DbSession) -> dict:
-    requests = db.query(ActionRequest).all()
+def dashboard_summary(db: DbSession, organization_id: str | None = None) -> dict:
+    request_query = db.query(ActionRequest)
+    agent_query = db.query(Agent)
+    approval_query = db.query(Approval)
+    audit_query = db.query(AuditEvent)
+    policy_query = db.query(Policy)
+    tool_query = db.query(ToolDefinition)
+    if organization_id:
+        request_query = request_query.filter(ActionRequest.organization_id == organization_id)
+        agent_query = agent_query.filter(Agent.organization_id == organization_id)
+        approval_query = approval_query.filter(Approval.organization_id == organization_id)
+        audit_query = audit_query.filter(AuditEvent.organization_id == organization_id)
+        policy_query = policy_query.filter(Policy.organization_id == organization_id)
+        tool_query = tool_query.filter(ToolDefinition.organization_id == organization_id)
+    requests = request_query.all()
     allowed = sum(1 for r in requests if r.decision == "ALLOW")
     denied = sum(1 for r in requests if r.decision == "DENY")
     review = sum(1 for r in requests if r.decision == "REQUIRE_APPROVAL")
@@ -455,7 +494,7 @@ def dashboard_summary(db: DbSession) -> dict:
         if r.decision == "DENY":
             denied_counts[r.tool_name] = denied_counts.get(r.tool_name, 0) + 1
     top_denied = [{"tool": k, "n": v} for k, v in sorted(denied_counts.items(), key=lambda kv: -kv[1])]
-    agents = db.query(Agent).all()
+    agents = agent_query.all()
     top_agents = []
     for agent in agents:
         related = [r for r in requests if r.agent_id == agent.id or r.agent_name == agent.name]
@@ -467,8 +506,8 @@ def dashboard_summary(db: DbSession) -> dict:
             "last_seen_at": agent.last_seen_at,
         })
     top_agents.sort(key=lambda a: -a["calls"])
-    approvals = approval_stats(db)
-    reviewed = [a for a in db.query(Approval).all() if a.reviewed_at and a.created_at and a.status != "pending"]
+    approvals = approval_stats(db, organization_id)
+    reviewed = [a for a in approval_query.all() if a.reviewed_at and a.created_at and a.status != "pending"]
     avg_review = None
     if reviewed:
         total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
@@ -478,20 +517,23 @@ def dashboard_summary(db: DbSession) -> dict:
         "pendingApprovals": approvals.get("pending", 0),
         "activeAgents": sum(1 for a in agents if a.status == "active"),
         "inactiveAgents": sum(1 for a in agents if a.status != "active"),
-        "violations": denied, "auditEvents": db.query(AuditEvent).count(),
-        "toolInvocations": tool_invocations(db),
-        "policiesEnabled": db.query(Policy).filter(Policy.is_enabled.is_(True)).count(),
-        "toolsEnabled": db.query(ToolDefinition).filter(ToolDefinition.is_enabled.is_(True)).count(),
+        "violations": denied, "auditEvents": audit_query.count(),
+        "toolInvocations": tool_invocations(db, organization_id),
+        "policiesEnabled": policy_query.filter(Policy.is_enabled.is_(True)).count(),
+        "toolsEnabled": tool_query.filter(ToolDefinition.is_enabled.is_(True)).count(),
         "approvalStats": approvals, "avgReviewMinutes": avg_review,
         "topDeniedTools": top_denied, "topAgents": top_agents,
-        "latency": latency_stats(db),
+        "latency": latency_stats(db, organization_id),
         "decisionMix": {"allowed": allowed, "review": review, "denied": denied},
     }
 
 
-def dashboard_trends(db: DbSession) -> list[dict]:
+def dashboard_trends(db: DbSession, organization_id: str | None = None) -> list[dict]:
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"]
-    requests = db.query(ActionRequest).all()
+    query = db.query(ActionRequest)
+    if organization_id:
+        query = query.filter(ActionRequest.organization_id == organization_id)
+    requests = query.all()
     return [
         {
             "month": month,
@@ -503,8 +545,17 @@ def dashboard_trends(db: DbSession) -> list[dict]:
     ]
 
 
-def report_payload(db: DbSession) -> dict:
-    requests = db.query(ActionRequest).all()
+def report_payload(db: DbSession, organization_id: str | None = None) -> dict:
+    request_query = db.query(ActionRequest)
+    agent_query = db.query(Agent)
+    approval_query = db.query(Approval)
+    event_query = db.query(AuditEvent)
+    if organization_id:
+        request_query = request_query.filter(ActionRequest.organization_id == organization_id)
+        agent_query = agent_query.filter(Agent.organization_id == organization_id)
+        approval_query = approval_query.filter(Approval.organization_id == organization_id)
+        event_query = event_query.filter(AuditEvent.organization_id == organization_id)
+    requests = request_query.all()
     by_decision = {
         "ALLOW": sum(1 for r in requests if r.decision == "ALLOW"),
         "DENY": sum(1 for r in requests if r.decision == "DENY"),
@@ -516,7 +567,7 @@ def report_payload(db: DbSession) -> dict:
         row["calls"] += 1
         if r.decision == "DENY":
             row["denied"] += 1
-    agents = db.query(Agent).all()
+    agents = agent_query.all()
     by_agent = [
         {
             "agent": a.name, "status": a.status,
@@ -528,22 +579,22 @@ def report_payload(db: DbSession) -> dict:
         for a in agents
     ]
     by_agent.sort(key=lambda a: -a["calls"])
-    reviewed = [a for a in db.query(Approval).all() if a.reviewed_at]
+    reviewed = [a for a in approval_query.all() if a.reviewed_at]
     avg_review = None
     if reviewed:
         total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
         avg_review = round(total / len(reviewed) / 60)
-    events = db.query(AuditEvent).order_by(AuditEvent.sequence_number).all()
+    events = event_query.order_by(AuditEvent.sequence_number).all()
     return {
         "evaluated": len(requests), "byDecision": by_decision,
         "allowedRate": round(by_decision["ALLOW"] / len(requests) * 100) if requests else 0,
         "blockedRate": round(by_decision["DENY"] / len(requests) * 100) if requests else 0,
         "topDeniedTools": sorted(tool_counts.values(), key=lambda x: (-x["denied"], -x["calls"]))[:8],
-        "byAgent": by_agent, "approvals": approval_stats(db), "avgReviewMinutes": avg_review,
-        "latency": latency_stats(db),
+        "byAgent": by_agent, "approvals": approval_stats(db, organization_id), "avgReviewMinutes": avg_review,
+        "latency": latency_stats(db, organization_id),
         "first_event_at": events[0].created_at if events else None,
         "last_event_at": events[-1].created_at if events else None,
-        "verification": verify_chain(db, "org-1"),
+        "verification": verify_chain(db, organization_id or "org-1"),
         "generated_at": now(),
         "note": "Seeded demo history + live gateway events. Figures come from persisted records; they are not a claim of production security coverage.",
     }
@@ -739,9 +790,12 @@ def ensure_org_agent(db: DbSession, organization_id: str) -> bool:
     """
     created = now()
     changed = False
-    from app.tools.registry import REGISTRY
+    from app.tools.registry import all_specs
 
-    for name, spec in REGISTRY.items():
+    # all_specs() == REGISTRY normally; it additionally includes browser tools
+    # when ENABLE_BROWSER=true so those rows/grants exist for this tenant.
+    specs = {spec.name: spec for spec in all_specs()}
+    for name, spec in specs.items():
         if not db.query(ToolDefinition).filter(
             ToolDefinition.organization_id == organization_id, ToolDefinition.name == name
         ).first():
@@ -764,9 +818,17 @@ def ensure_org_agent(db: DbSession, organization_id: str) -> bool:
         )
         db.add(agent)
         db.flush()
-        for name in REGISTRY:
-            db.add(AgentToolPermission(agent_id=agent.id, tool_name=name))
         changed = True
+    # Additive grants: a newly registered tool (for example README retrieval)
+    # must become available to existing workspaces, not only newly created ones.
+    granted = {
+        p.tool_name for p in db.query(AgentToolPermission)
+        .filter(AgentToolPermission.agent_id == agent.id).all()
+    }
+    for name in specs:
+        if name not in granted:
+            db.add(AgentToolPermission(agent_id=agent.id, tool_name=name))
+            changed = True
     # Per-org approval rules for high-risk tools (custom policies are tenant-scoped).
     for tool_name, reason in (("send_email", "EXTERNAL_EMAIL_APPROVAL"), ("export_customers", "EXPORT_APPROVAL_REQUIRED")):
         pid = f"pol-{organization_id}-{tool_name}"
@@ -799,7 +861,7 @@ def ensure_evaluator_workspace(db: DbSession) -> str:
     platform query filters by organization_id. Reset only clears this tenant.
     """
     from app.core.config import settings
-    from app.core.security import hash_password
+    from app.core.security import hash_password, verify_password
     from app.models import User as UserModel
 
     org = db.query(Organization).filter(Organization.name == settings.evaluator_org_name).first()
@@ -816,6 +878,9 @@ def ensure_evaluator_workspace(db: DbSession) -> str:
             display_name="Hackathon Evaluator", role="evaluator", is_active=True, created_at=now(),
         )
         db.add(evaluator)
+        db.flush()
+    elif settings.evaluator_password and not verify_password(settings.evaluator_password, evaluator.password_hash):
+        evaluator.password_hash = hash_password(settings.evaluator_password)
         db.flush()
     ensure_org_agent(db, org.id)
     from app.api.evaluations import ensure_evaluator_scenarios

@@ -114,7 +114,7 @@ Secrets are never logged or returned to the browser. See [`docs/SECURITY.md`](do
 ## Tests
 
 ```powershell
-cd backend; python -m pytest -q        # 65 passed, 1 skipped (live Google OAuth without credentials)
+cd backend; python -m pytest -q        # 77 passed, 4 skipped (external GitHub rate limits / Google OAuth without credentials)
 npm run build --prefix client          # production build
 ```
 
@@ -127,6 +127,7 @@ pause/approve/reject/replay, SSE events, task lifecycle, Gemini plan parsing (un
 - `docs/ARCHITECTURE.md`, `docs/AGENT_RUNTIME.md`, `docs/MCP_INTEGRATIONS.md`
 - `docs/SECURITY.md`, `docs/DATABASE_SCHEMA.md`, `docs/API_REFERENCE.md`
 - `docs/EVALUATOR_GUIDE.md`, `docs/DEPLOYMENT.md`, `docs/TESTING.md`, `docs/FINAL_REPORT.md`
+- `docs/SECURITY_TEST_MATRIX.md` (TC-01…TC-15 evidence), `docs/DEMO_SCRIPT.md` (three-minute judge run), `docs/EXECUTION_LEDGER.md`
 - Legacy governance docs: `docs/API.md`, `docs/TESTING.md` (gateway scenarios), `docs/EXISTING_PROJECT_AUDIT.md`
 
 ## Repository layout

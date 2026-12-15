@@ -79,7 +79,7 @@ def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(settings.session_cookie, path="/")
 
 
-def get_current_user(request: Request, db: DbSession = Depends(get_db)) -> User:
+def _resolve_session_user(request: Request, db: DbSession) -> User:
     token = request.cookies.get(settings.session_cookie)
     if not token:
         raise ApiError(401, "Not signed in")
@@ -95,6 +95,23 @@ def get_current_user(request: Request, db: DbSession = Depends(get_db)) -> User:
     request.state.session = session
     request.state.user = user
     return user
+
+
+def get_current_user(request: Request, db: DbSession = Depends(get_db)) -> User:
+    return _resolve_session_user(request, db)
+
+
+def get_current_user_optional(request: Request, db: DbSession = Depends(get_db)) -> User | None:
+    """Authenticated user when a valid session cookie is present, else None.
+
+    For intentionally public endpoints (health) that may additionally return
+    tenant-scoped detail to signed-in callers. Never raises for missing or
+    invalid credentials: anonymous callers simply get the public view.
+    """
+    try:
+        return _resolve_session_user(request, db)
+    except ApiError:
+        return None
 
 
 def require_roles(*roles: str):

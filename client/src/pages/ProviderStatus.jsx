@@ -34,7 +34,7 @@ export default function ProviderStatus() {
   const gemini = providers.find(p => p.provider === 'gemini');
   const mcp = providers.find(p => p.provider === 'mcp');
   const aiProviders = data.data?.ai_providers || [];
-  const [selectedModel, setSelectedModel] = useState('');
+  const [selectedModels, setSelectedModels] = useState({});
   const [testEmail, setTestEmail] = useState('');
 
   return <Page>
@@ -54,7 +54,7 @@ export default function ProviderStatus() {
             <p>{p.detail}</p>
             <div className="flex flex-wrap gap-1">{p.scopes?.map(s => <span className="chip text-[10px]" key={s}>{s}</span>)}</div>
             <p className="text-label-sm text-light-on-surface-variant">Available tools: {p.tools?.length || p.approved_tools?.length || 0} · Last test: {fmtDate(p.last_test?.checked_at)}</p>
-            {p.last_test?.detail && <p className="text-label-sm">Last result: {p.last_test.detail}</p>}
+            {p.last_test?.detail && p.last_test.detail !== p.detail && <p className="text-label-sm">Last result: {p.last_test.detail}</p>}
             <div className="flex flex-wrap gap-2 pt-1">
               <button disabled={busy === p.provider} className="chip inline-flex items-center gap-1 disabled:opacity-50"
                 onClick={() => act(p.provider, () => api.testProvider(p.provider))}><Activity size={13} /> Test connection</button>
@@ -86,13 +86,17 @@ export default function ProviderStatus() {
           <p className="mt-1 font-mono text-label-sm">{p.model}</p>
           <p className="text-label-sm text-light-on-surface-variant">{p.detail}</p>
           <p className="text-label-sm">Requests: {p.request_count} · Tokens: {p.total_tokens} · Cost: {p.estimated_cost}</p>
+          {p.last_test?.checked_at && <p className="text-label-sm text-light-on-surface-variant">Last persisted test: {p.last_test.status} · {fmtDate(p.last_test.checked_at)}{p.last_test.detail && p.last_test.detail !== p.detail ? ` · ${p.last_test.detail}` : ''}</p>}
+          {p.catalogue_fetched_at && <p className="text-label-sm text-light-on-surface-variant">Model catalogue refreshed: {fmtDate(p.catalogue_fetched_at)}{p.catalogue_stale ? ' (stale — refresh pending)' : ''}</p>}
           <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button disabled={busy === `test-${p.provider}`} className="chip inline-flex items-center gap-1 disabled:opacity-50"
+              onClick={() => act(`test-${p.provider}`, () => api.testProvider(p.provider))}><Activity size={13} /> Test connection</button>
             <button disabled={busy === `select-${p.provider}`} className="chip inline-flex items-center gap-1 disabled:opacity-50"
-              onClick={() => act(`select-${p.provider}`, () => api.selectProvider({ provider: p.provider, model: selectedModel || p.model }))}>
+              onClick={() => act(`select-${p.provider}`, () => api.selectProvider({ provider: p.provider, model: selectedModels[p.provider] || p.model }))}>
               Use this provider
             </button>
             {p.provider === 'openrouter' && p.available_models?.length > 0 && (
-              <select className="chip" value={selectedModel} onChange={e => setSelectedModel(e.target.value)}>
+              <select className="chip" value={selectedModels[p.provider] || ''} onChange={e => setSelectedModels(m => ({ ...m, [p.provider]: e.target.value }))}>
                 <option value="">Use default: {p.model}</option>
                 {p.available_models.slice(0, 25).map(m => <option key={m} value={m}>{m}</option>)}
               </select>

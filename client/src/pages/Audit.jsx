@@ -58,7 +58,9 @@ function downloadBlob(content, type, name) {
 export default function Audit() {
   const { user } = useAuth();
   const canExport = ['admin', 'analyst'].includes(user?.role);
-  const { data, err, loading, reload } = useLoad(() => Promise.all([api.audit('?limit=200'), api.report()]).then(([audit, report]) => ({ audit, report })));
+  const { data, err, loading, reload } = useLoad(() => Promise.all([
+    api.audit('?limit=200'), api.report(), api.runs('?limit=20'),
+  ]).then(([audit, report, runs]) => ({ audit, report, runs: runs.items || [] })));
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('ALL');
   const [decision, setDecision] = useState('ALL');
@@ -189,6 +191,30 @@ export default function Audit() {
         {!canExport && <p className="inline-flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Lock size={12} />Read-only role: export requires Admin/Analyst.</p>}
       </motion.section>
     </div>
+
+    <Panel icon={FileJson} title="Agent run evidence" subtitle="Persisted runs, model mode, gateway decisions, verification and approvals — click a run to open its full timeline"
+      actions={<Link to="/app/runs" className="chip inline-flex items-center gap-1">Open workspace <ArrowRight size={12} /></Link>}>
+      {!data?.runs?.length ? <Empty title="No runs yet" sub="Submit a task in the agent workspace to create inspectable evidence." icon={FileJson} /> :
+        <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-body-sm">
+          <thead><tr className="border-b border-light-outline-variant text-left text-label-sm uppercase tracking-wide text-light-on-surface-variant dark:border-dark-outline-variant">
+            <th className="py-2">Run / instruction</th><th>Model mode</th><th>Tool decisions</th><th>Verification</th><th>Approval</th><th>State</th><th />
+          </tr></thead>
+          <tbody>{data.runs.map((r) => {
+            const decisions = (r.tool_calls || r.steps || []).map((s) => `${s.tool}:${String(s.decision || s.status || '—').replace('REQUIRE_APPROVAL', 'APPROVAL')}`).slice(0, 3).join(', ') || '—';
+            const verification = (r.receipts || []).map((x) => x.verification_status).filter((v) => v && v !== 'not_required').slice(0, 2).join(', ') || '—';
+            const approval = (r.tool_calls || []).find((c) => c.approval_id)?.approval_id || '—';
+            return <tr key={r.id} className="border-b border-light-outline-variant/60 last:border-0 dark:border-dark-outline-variant/60">
+              <td className="max-w-[300px] py-2.5"><span className="block truncate font-mono text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{r.id}</span><span className="block truncate" title={r.instruction}>{r.instruction}</span></td>
+              <td><span className="chip text-[10px]">{r.ai_provider || r.model_mode || 'sandbox'}/{r.ai_model || '—'}</span><span className="ml-1 chip text-[10px]">{r.provider_mode || r.model_mode}</span></td>
+              <td className="font-mono text-[10.5px]">{decisions}</td>
+              <td className="font-mono text-[10.5px]">{verification}</td>
+              <td className="font-mono text-[10.5px]">{approval === '—' ? approval : <Link className="text-light-primary hover:underline" to="/app/approvals">{approval} ↗</Link>}</td>
+              <td><span className="chip text-[10px]">{r.state}</span></td>
+              <td><Link className="chip inline-flex items-center gap-1" to={`/app/runs?run=${r.id}`}>Inspect <ChevronRight size={12} /></Link></td>
+            </tr>;
+          })}</tbody>
+        </table></div>}
+    </Panel>
 
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">

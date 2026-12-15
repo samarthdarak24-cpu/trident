@@ -12,6 +12,7 @@ from app.core.security import get_current_user, require_roles
 from app.core.utils import now
 from app.database import get_db
 from app.models import AuditAnchor, AuditEvent, User
+from app.platform_security import org_id
 from app.schemas import AnchorIn
 from app.serializers import audit_dict
 from app.services import report_payload
@@ -53,11 +54,12 @@ def get_event(event_id: str, user: User = Depends(get_current_user), db: DbSessi
 
 @audit_router.post("/verify")
 def verify(user: User = Depends(require_roles("admin", "analyst")), db: DbSession = Depends(get_db)):
-    result = verify_chain(db, "org-1")
-    anchors = verify_anchors(db, "org-1")
+    tenant = org_id(user)
+    result = verify_chain(db, tenant)
+    anchors = verify_anchors(db, tenant)
     ok = result["ok"] and anchors["ok"]
     record = append_audit(
-        db, event_type="audit.verified", organization_id="org-1", actor_type="user",
+        db, event_type="audit.verified", organization_id=tenant, actor_type="user",
         actor_id=user.id, decision="ALLOW" if ok else "DENY",
         reason_code="CHAIN_VALID" if ok else "CHAIN_BROKEN",
     )
@@ -80,15 +82,16 @@ def _anchor_dict(anchor: AuditAnchor) -> dict:
 
 @audit_router.post("/anchor")
 def create_anchor(body: AnchorIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    head = db.query(AuditEvent).filter(AuditEvent.organization_id == "org-1").order_by(desc(AuditEvent.sequence_number)).first()
+    tenant = org_id(user)
+    head = db.query(AuditEvent).filter(AuditEvent.organization_id == tenant).order_by(desc(AuditEvent.sequence_number)).first()
     if not head:
         raise ApiError(400, "There are no audit events to anchor yet.")
-    existing = db.query(AuditAnchor).filter(AuditAnchor.organization_id == "org-1", AuditAnchor.sequence_number == head.sequence_number).first()
+    existing = db.query(AuditAnchor).filter(AuditAnchor.organization_id == tenant, AuditAnchor.sequence_number == head.sequence_number).first()
     if existing:
         return {**_anchor_dict(existing), "already_anchored": True}
     created_at = now()
     anchor = AuditAnchor(
-        organization_id="org-1", sequence_number=head.sequence_number, event_hash=head.event_hash,
+        organization_id=tenant, sequence_number=head.sequence_number, event_hash=head.event_hash,
         created_at=created_at, created_by=user.display_name, note=(body.note or "")[:200],
     )
     anchor.signature = sign_anchor(
@@ -97,7 +100,7 @@ def create_anchor(body: AnchorIn, user: User = Depends(require_roles("admin")), 
     )
     db.add(anchor)
     append_audit(
-        db, event_type="audit.anchored", organization_id="org-1", actor_type="user",
+        db, event_type="audit.anchored", organization_id=tenant, actor_type="user",
         actor_id=user.id, decision="ALLOW", reason_code="CHAIN_ANCHORED",
     )
     db.commit()
@@ -106,22 +109,29 @@ def create_anchor(body: AnchorIn, user: User = Depends(require_roles("admin")), 
 
 
 @audit_router.get("/anchors")
-def list_anchors(_user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    rows = db.query(AuditAnchor).filter(AuditAnchor.organization_id == "org-1").order_by(AuditAnchor.sequence_number).all()
+def list_anchors(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    rows = db.query(AuditAnchor).filter(AuditAnchor.organization_id == org_id(user)).order_by(AuditAnchor.sequence_number).all()
     return [_anchor_dict(a) for a in rows]
 
 
 @reports_router.get("/summary")
-def summary(_user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    return report_payload(db)
+def summary(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    return report_payload(db, org_id(user))
 
 
 @reports_router.post("/export")
 def export(body: dict = Body(default={}), user: User = Depends(require_roles("admin", "analyst")), db: DbSession = Depends(get_db)):
+    tenant = org_id(user)
     fmt = "csv" if body.get("format") == "csv" else "json"
-    rows = [audit_dict(e) for e in db.query(AuditEvent).order_by(AuditEvent.sequence_number).all()]
+    rows = [
+        audit_dict(e)
+        for e in db.query(AuditEvent)
+        .filter(AuditEvent.organization_id == tenant)
+        .order_by(AuditEvent.sequence_number)
+        .all()
+    ]
     append_audit(
-        db, event_type="report.exported", organization_id="org-1", actor_type="user",
+        db, event_type="report.exported", organization_id=tenant, actor_type="user",
         actor_id=user.id, decision="ALLOW", reason_code="EXPORT_" + fmt.upper(),
     )
     db.commit()
@@ -141,5 +151,5 @@ def export(body: dict = Body(default={}), user: User = Depends(require_roles("ad
         )
     return {
         "exported_at": now(), "exported_by": user.email,
-        "summary": report_payload(db), "verification": verify_chain(db, "org-1"), "events": rows,
+        "summary": report_payload(db, tenant), "verification": verify_chain(db, tenant), "events": rows,
     }

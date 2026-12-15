@@ -95,7 +95,14 @@ class BrowserAdapter:
             page = context.new_page()
             response = page.goto(url, wait_until="domcontentloaded", timeout=settings.tool_timeout_seconds * 1000)
             evidence["navigation"].append({"url": page.url, "status": response.status if response else None})
-            evidence["text"] = (page.locator(selector).inner_text() if selector else page.locator("body").inner_text())[:12000]
+            # A CSS selector may match several elements (e.g. every <p>). Playwright's
+            # strict mode would fail the whole extraction; take the first match so a
+            # readable selector works predictably. The selector is still bounded by
+            # the same allowlist and timeout, and no navigation is performed here.
+            evidence["text"] = (
+                page.locator(selector).first.inner_text(timeout=settings.tool_timeout_seconds * 1000)
+                if selector else page.locator("body").inner_text()
+            )[:12000]
             evidence["title"] = page.title()[:300]
             if screenshot:
                 raw = page.screenshot(full_page=False)

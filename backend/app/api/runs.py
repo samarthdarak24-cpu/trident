@@ -12,7 +12,7 @@ from app.agent_runtime.orchestrator import cancel_run, create_run, start_run
 from app.core.exceptions import ApiError
 from app.core.security import get_current_user
 from app.database import get_db
-from app.models import AuditEvent, User
+from app.models import ActionRequest, Approval, AuditEvent, User
 from app.models_platform import (
     AgentRun, Artifact, ExecutionReceipt, ExecutionStep, ToolCall, ToolResult, UsageRecord,
 )
@@ -29,6 +29,13 @@ class RunIn(BaseModel):
 
 
 def run_dict(db: DbSession, run: AgentRun) -> dict:
+    from app.services import mask_args
+    plan = dict(run.plan or {})
+    if plan.get("steps"):
+        plan["steps"] = [
+            {**step, "arguments": mask_args(step.get("arguments") or {})}
+            for step in plan["steps"]
+        ]
     steps = (
         db.query(ExecutionStep)
         .filter(ExecutionStep.run_id == run.id)
@@ -41,6 +48,25 @@ def run_dict(db: DbSession, run: AgentRun) -> dict:
         .order_by(ExecutionReceipt.executed_at)
         .all()
     )
+    tool_calls = (
+        db.query(ToolCall)
+        .filter(ToolCall.run_id == run.id)
+        .order_by(ToolCall.created_at)
+        .all()
+    )
+    request_ids = [c.request_id for c in tool_calls if c.request_id]
+    requests = {
+        r.id: r for r in db.query(ActionRequest).filter(ActionRequest.id.in_(request_ids)).all()
+    } if request_ids else {}
+    approvals = {
+        a.action_request_id: a for a in db.query(Approval)
+        .filter(Approval.organization_id == run.organization_id,
+                Approval.action_request_id.in_(request_ids)).all()
+    } if request_ids else {}
+    call_by_step: dict[str, ToolCall] = {}
+    for call in tool_calls:
+        call_by_step[call.step_key] = call
+    receipt_by_call = {r.tool_call_id: r for r in receipts}
     return {
         "id": run.id,
         "organization_id": run.organization_id,
@@ -49,24 +75,46 @@ def run_dict(db: DbSession, run: AgentRun) -> dict:
         "instruction": run.instruction,
         "state": run.state,
         "model_mode": run.model_mode,
+        "ai_provider": getattr(run, "ai_provider", None),
+        "ai_model": getattr(run, "ai_model", None),
+        "provider_mode": getattr(run, "provider_mode", None),
         "environment": run.environment,
-        "plan": run.plan or {},
+        "plan": plan,
         "steps": [
             {
                 "id": s.step_key, "position": s.position, "action": s.action, "tool": s.tool,
-                "arguments": s.arguments, "risk": s.risk, "requires_approval": s.requires_approval,
+                "arguments": mask_args(s.arguments), "risk": s.risk, "requires_approval": s.requires_approval,
                 "reason": s.reason, "status": s.status, "result_summary": s.result_summary,
+                "decision": call_by_step.get(s.step_key).decision if call_by_step.get(s.step_key) else "",
+                "reason_code": call_by_step.get(s.step_key).reason_code if call_by_step.get(s.step_key) else "",
+                "policy_reason": (
+                    requests.get(call_by_step[s.step_key].request_id).reason
+                    if call_by_step.get(s.step_key) and requests.get(call_by_step[s.step_key].request_id) else ""
+                ),
+                "approval_id": (
+                    approvals.get(call_by_step[s.step_key].request_id).id
+                    if call_by_step.get(s.step_key) and approvals.get(call_by_step[s.step_key].request_id) else None
+                ),
+                "verification": (
+                    receipt_by_call.get(call_by_step[s.step_key].id).verification_status
+                    if call_by_step.get(s.step_key) and receipt_by_call.get(call_by_step[s.step_key].id) else "not_required"
+                ),
                 "started_at": s.started_at, "completed_at": s.completed_at,
             }
             for s in steps
         ],
         "tool_calls": [
             {
-                "id": c.id, "step": c.step_key, "tool": c.tool_name, "arguments": c.arguments,
+                "id": c.id, "step": c.step_key, "tool": c.tool_name, "arguments": mask_args(c.arguments),
                 "decision": c.decision, "reason_code": c.reason_code, "request_id": c.request_id,
                 "provider": c.provider, "status": c.status, "created_at": c.created_at,
+                "policy_id": requests.get(c.request_id).policy_id if requests.get(c.request_id) else "",
+                "policy_version": requests.get(c.request_id).policy_version if requests.get(c.request_id) else None,
+                "policy_reason": requests.get(c.request_id).reason if requests.get(c.request_id) else "",
+                "approval_id": approvals.get(c.request_id).id if approvals.get(c.request_id) else None,
+                "approval_status": approvals.get(c.request_id).status if approvals.get(c.request_id) else None,
             }
-            for c in db.query(ToolCall).filter(ToolCall.run_id == run.id).order_by(ToolCall.created_at).all()
+            for c in tool_calls
         ],
         "results": [
             {
@@ -77,7 +125,8 @@ def run_dict(db: DbSession, run: AgentRun) -> dict:
         ],
         "receipts": [
             {
-                "id": r.id, "execution_id": r.execution_id, "tool": r.tool, "provider": r.provider,
+                "id": r.id, "tool_call_id": r.tool_call_id, "execution_id": r.execution_id,
+                "tool": r.tool, "provider": r.provider,
                 "input_summary": r.input_summary, "status": r.status,
                 "provider_reference": r.provider_reference, "verification_status": r.verification_status,
                 "verification_detail": r.verification_detail, "duration_ms": r.duration_ms,
@@ -95,6 +144,20 @@ def run_dict(db: DbSession, run: AgentRun) -> dict:
         "completed_at": run.completed_at,
         "updated_at": run.updated_at,
     }
+
+
+def _recover_stale(db: DbSession) -> None:
+    """Lazily heal runs abandoned by a crashed/restarted process.
+
+    Threshold-guarded inside recover_stale_runs (live runs untouched, steps
+    never replayed); failures here must never break a read.
+    """
+    try:
+        from app.agent_runtime.reliability import recover_stale_runs
+
+        recover_stale_runs(db)
+    except Exception:
+        db.rollback()
 
 
 @router.post("", status_code=201)
@@ -118,6 +181,7 @@ def list_runs(
     user: User = Depends(get_current_user),
     db: DbSession = Depends(get_db),
 ):
+    _recover_stale(db)
     query = db.query(AgentRun).filter(AgentRun.organization_id == org_id(user))
     caps = capabilities_for(user)
     if "view_runs" not in caps or mine:
@@ -130,6 +194,7 @@ def list_runs(
 
 @router.get("/{run_id}")
 def get_run(run_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    _recover_stale(db)
     run = assert_tenant(db.get(AgentRun, run_id), user, "run")
     if "view_runs" not in capabilities_for(user) and run.user_id != user.id:
         raise ApiError(404, "Run not found")
@@ -154,7 +219,8 @@ def get_evidence(run_id: str, user: User = Depends(get_current_user), db: DbSess
         "state": run.state,
         "receipts": [
             {
-                "execution_id": r.execution_id, "tool": r.tool, "provider": r.provider,
+                "id": r.id, "tool_call_id": r.tool_call_id, "execution_id": r.execution_id,
+                "tool": r.tool, "provider": r.provider,
                 "provider_reference": r.provider_reference, "verification_status": r.verification_status,
                 "verification_detail": r.verification_detail, "duration_ms": r.duration_ms,
                 "executed_at": r.executed_at, "error": r.error,

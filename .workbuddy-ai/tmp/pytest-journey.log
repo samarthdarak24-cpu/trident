@@ -1,0 +1,33 @@
+......................................s.................s.sF............ [ 88%]
+.........                                                                [100%]
+================================== FAILURES ===================================
+________ test_real_github_readme_research_uses_governed_combined_tool _________
+
+client = <starlette.testclient.TestClient object at 0x000002608F8E1100>
+
+    def test_real_github_readme_research_uses_governed_combined_tool(client):
+        """Find a relevant repository and read its README in one real governed call."""
+        import httpx
+        try:
+            probe = httpx.get("https://api.github.com/search/repositories?q=AI+agent+security&per_page=1", timeout=8,
+                              headers={"User-Agent": "aiguard-test"})
+            if probe.status_code != 200:
+                pytest.skip("GitHub API not reachable")
+        except Exception:
+            pytest.skip("GitHub API not reachable")
+        new_company(client, "ghresearch")
+        instruction = ("Find a relevant AI agent security repository on GitHub, retrieve its README, "
+                       "and summarize the key grounded facts from it.")
+        r = client.post(f"{API}/runs", json={"instruction": instruction})
+        assert r.status_code == 201, r.text
+        run = r.json()
+>       assert run["state"] == COMPLETED
+E       AssertionError: assert 'FAILED' == 'COMPLETED'
+E         
+E         - COMPLETED
+E         + FAILED
+
+backend\tests\test_platform.py:257: AssertionError
+=========================== short test summary info ===========================
+FAILED backend\tests\test_platform.py::test_real_github_readme_research_uses_governed_combined_tool
+1 failed, 77 passed, 3 skipped in 31.72s
