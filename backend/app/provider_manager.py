@@ -339,6 +339,12 @@ class OllamaProvider(BaseProvider):
         # On Windows, Ollama binds to 127.0.0.1; localhost tries IPv6 ::1 first (~2.5s penalty per call).
         return settings.ollama_base_url.replace("://localhost:", "://127.0.0.1:").rstrip("/")
 
+    @staticmethod
+    def _headers() -> dict[str, str]:
+        if settings.ollama_auth_token:
+            return {"Authorization": f"Bearer {settings.ollama_auth_token}"}
+        return {}
+
     def _chat(self, model: str, messages: list[dict], *, fmt_json: bool = False,
               timeout: int | None = None) -> tuple[str, dict]:
         body = {
@@ -351,7 +357,7 @@ class OllamaProvider(BaseProvider):
         if fmt_json:
             body["format"] = "json"
         response = httpx.post(
-            f"{self._base_url()}/api/chat", json=body,
+            f"{self._base_url()}/api/chat", json=body, headers=self._headers(),
             timeout=timeout or settings.ollama_timeout_seconds,
         )
         if response.status_code != 200:
@@ -376,7 +382,7 @@ class OllamaProvider(BaseProvider):
 
     def health_check(self, model: str | None = None) -> dict:
         try:
-            response = httpx.get(f"{self._base_url()}/api/tags", timeout=5)
+            response = httpx.get(f"{self._base_url()}/api/tags", headers=self._headers(), timeout=5)
             if response.status_code != 200:
                 return {"ok": False, "status": "service_unavailable", "model": model or settings.ollama_model,
                         "detail": f"Ollama HTTP {response.status_code}"}

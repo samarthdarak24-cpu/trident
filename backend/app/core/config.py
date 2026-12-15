@@ -79,6 +79,7 @@ class Settings:
     openrouter_timeout_seconds: int = int(os.getenv("OPENROUTER_TIMEOUT_SECONDS", "60"))
     ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").strip()
     ollama_model: str = os.getenv("OLLAMA_MODEL", "").strip()
+    ollama_auth_token: str = os.getenv("OLLAMA_AUTH_TOKEN", "").strip()
     ollama_timeout_seconds: int = int(os.getenv("OLLAMA_TIMEOUT_SECONDS", "60"))
     active_ai_provider: str = os.getenv("ACTIVE_AI_PROVIDER", "gemini").strip().lower()
     tenant_daily_request_limit: int = int(os.getenv("TENANT_DAILY_REQUEST_LIMIT", "100"))
