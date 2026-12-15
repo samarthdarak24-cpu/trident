@@ -875,3 +875,147 @@ def test_group_f_deny_export_hard_denies_without_approval(client):
     small = client.post(f"{API}/runs", json={"instruction": "Export selected customer as CSV"})
     assert small.status_code == 201
     assert small.json()["state"] == "WAITING_FOR_APPROVAL"
+
+
+# --------------------------------------------- audit-chain concurrency (QA)
+def test_chain_lock_is_tenant_scoped_on_both_engines():
+    """PG gets a transaction-scoped advisory lock; SQLite gets an early no-op write lock."""
+    from app import audit
+
+    calls = []
+
+    class FakeDb:
+        def __init__(self, dialect):
+            self.bind = type("Bind", (), {"dialect": type("D", (), {"name": dialect})()})()
+
+        def get_bind(self):
+            return self.bind
+
+        def execute(self, statement, params=None):
+            calls.append((str(statement), params))
+
+    audit.lock_audit_chain(FakeDb("postgresql"), "org-abc")
+    assert len(calls) == 1
+    assert "pg_advisory_xact_lock" in calls[0][0]
+    assert "hashtext(:key)" in calls[0][0]
+    assert calls[0][1] == {"key": "audit:org-abc"}  # namespaced, tenant-scoped
+    audit.lock_audit_chain(FakeDb("sqlite"), "org-abc")
+    assert len(calls) == 2
+    assert "UPDATE organizations SET name = name" in calls[1][0]
+    assert calls[1][1] == {"key": "audit:org-abc"}
+    audit.lock_audit_chain(FakeDb("mysql"), "org-abc")
+    assert len(calls) == 2  # unsupported engine: no lock statement
+
+
+def test_concurrent_audit_appends_keep_one_contiguous_chain():
+    """Concurrent writers must each get a distinct sequence and a linked hash.
+
+    Reproduces the PostgreSQL ``uq_audit_org_sequence`` collision: under READ
+    COMMITTED two transactions used to read the same chain head and second one
+    failed with UniqueViolation (or forked the hash chain without the constraint).
+    """
+    import threading
+
+    from app.audit import append_audit, verify_chain
+    from app.core.utils import now
+    from app.database import SessionLocal, init_db
+    from app.models import Organization
+
+    init_db()  # idempotent; needed when this test runs without the TestClient fixture
+    org = f"org-chain-{uuid.uuid4().hex[:8]}"
+    seed = SessionLocal()
+    try:
+        seed.add(Organization(id=org, name="QA chain tenant", created_at=now()))
+        seed.commit()
+    finally:
+        seed.close()
+    count = 6
+    barrier = threading.Barrier(count)
+    errors = []
+
+    def worker(i):
+        db = SessionLocal()
+        try:
+            barrier.wait(timeout=20)
+            append_audit(db, event_type="qa.concurrent", organization_id=org,
+                         actor_type="system", actor_id=f"worker-{i}")
+            db.commit()
+        except Exception as exc:
+            errors.append(f"{type(exc).__name__}: {exc}")
+            db.rollback()
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=40)
+    assert not any(t.is_alive() for t in threads), "a chain writer hung"
+    assert not errors, errors
+
+    db = SessionLocal()
+    try:
+        result = verify_chain(db, org)
+        assert result["ok"] is True, result
+        assert result["checked"] == count, result
+        assert result["checked_range"] == [1, count], result
+    finally:
+        db.close()
+
+
+def test_concurrent_run_events_keep_contiguous_sequence():
+    """Concurrent run-event writers must not collide on uq_run_event_sequence."""
+    import threading
+
+    from app.agent_runtime.events import emit_event
+    from app.core.utils import now
+    from app.database import SessionLocal, init_db
+    from app.models import Organization, User
+    from app.models_platform import AgentRun, RunEvent
+
+    init_db()
+    suffix = uuid.uuid4().hex[:8]
+    org, user_id, run_id = f"org-evt-{suffix}", f"usr-evt-{suffix}", f"run-evt-{suffix}"
+    seed = SessionLocal()
+    try:
+        seed.add(Organization(id=org, name="QA events", created_at=now()))
+        seed.add(User(id=user_id, organization_id=org, email=f"evt{suffix}@example.com",
+                      password_hash="x", display_name="QA", role="admin", created_at=now()))
+        seed.add(AgentRun(id=run_id, organization_id=org, user_id=user_id,
+                          instruction="qa", created_at=now(), updated_at=now()))
+        seed.commit()
+    finally:
+        seed.close()
+
+    count = 6
+    barrier = threading.Barrier(count)
+    errors = []
+
+    def worker(i):
+        db = SessionLocal()
+        try:
+            barrier.wait(timeout=20)
+            emit_event(db, run=db.get(AgentRun, run_id), event_type="NOTE", data={"i": i})
+            db.commit()
+        except Exception as exc:
+            errors.append(f"{type(exc).__name__}: {exc}")
+            db.rollback()
+        finally:
+            db.close()
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(count)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=40)
+    assert not any(t.is_alive() for t in threads), "a run-event writer hung"
+    assert not errors, errors
+
+    db = SessionLocal()
+    try:
+        rows = db.query(RunEvent).filter(RunEvent.run_id == run_id).order_by(RunEvent.sequence).all()
+        assert [r.sequence for r in rows] == list(range(1, count + 1))
+        assert len({r.event_id for r in rows}) == count
+    finally:
+        db.close()

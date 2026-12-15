@@ -10,8 +10,10 @@ import json
 import uuid
 
 from sqlalchemy import desc
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
+from app.audit import lock_sequence
 from app.core.utils import now
 from app.models_platform import AgentRun, RunEvent, uid
 
@@ -44,20 +46,38 @@ def next_sequence(db: DbSession, run_id: str) -> int:
 
 
 def emit_event(db: DbSession, *, run: AgentRun, event_type: str, data: dict | None = None) -> RunEvent:
-    sequence = next_sequence(db, run.id)
-    event = RunEvent(
-        id=uid("rev-"),
-        organization_id=run.organization_id,
-        run_id=run.id,
-        sequence=sequence,
-        event_id=f"event-{uuid.uuid4().hex[:12]}",
-        type=event_type,
-        data={} if data is None else data,
-        timestamp=now(),
-    )
-    db.add(event)
-    db.flush()
-    return event
+    """Append one durable run event, safe against concurrent writers to the same run.
+
+    ``next_sequence`` is a read-compute-write on (run_id, sequence). Two processes
+    recovering or streaming the same run can otherwise collide on
+    ``uq_run_event_sequence``; a sequence lock plus a SAVEPOINT-scoped retry keeps
+    the caller's earlier pending writes intact while re-reading the head.
+    """
+    lock_sequence(db, f"run-event:{run.id}")
+    for attempt in range(8):
+        event = RunEvent(
+            id=uid("rev-"),
+            organization_id=run.organization_id,
+            run_id=run.id,
+            sequence=next_sequence(db, run.id),
+            event_id=f"event-{uuid.uuid4().hex[:12]}",
+            type=event_type,
+            data={} if data is None else data,
+            timestamp=now(),
+        )
+        try:
+            with db.begin_nested():
+                db.add(event)
+                db.flush()
+            return event
+        except IntegrityError as exc:
+            reason = str(exc).lower()
+            collision = "uq_run_event_sequence" in reason or (
+                "unique constraint failed" in reason and "run_events.run_id" in reason
+            )
+            if not collision or attempt == 7:
+                raise
+    raise AssertionError("unreachable")
 
 
 def event_envelope(event: RunEvent) -> dict:

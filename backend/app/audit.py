@@ -11,7 +11,8 @@ import hmac
 import json
 from typing import Iterable
 
-from sqlalchemy import desc
+from sqlalchemy import desc, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 
 from app.core.config import settings
@@ -19,6 +20,15 @@ from app.core.utils import now
 from app.models import AuditAnchor, AuditEvent, uid
 
 GENESIS = "0" * 64
+_MAX_SEQUENCE_RETRIES = 8
+
+
+def _is_sequence_collision(exc: IntegrityError) -> bool:
+    """True only for a duplicate (organization_id, sequence_number) audit/anchor row."""
+    text_repr = str(exc).lower()
+    return "uq_audit_org_sequence" in text_repr or (
+        "unique constraint failed" in text_repr and "audit_events.organization_id" in text_repr
+    )
 AUDIT_PAYLOAD_FIELDS = (
     "sequence_number", "event_type", "organization_id", "actor_type", "actor_id",
     "action_request_id", "decision", "reason_code", "policy_id", "policy_version", "created_at",
@@ -37,6 +47,38 @@ def args_hash(args) -> str:
     return sha256(canonical(args or {}))
 
 
+def lock_sequence(db: DbSession, key: str) -> None:
+    """Serialize a read-compute-write sequence for one key inside the transaction.
+
+    PostgreSQL: a transaction-scoped advisory lock (released on commit/rollback)
+    keyed by the caller's namespace key. SQLite: a no-op write that acquires the
+    RESERVED write lock BEFORE the head read; deferred read-then-write otherwise
+    fails with SQLITE_BUSY ("database is locked") when two requests upgrade their
+    read snapshots concurrently, and the busy timeout cannot resolve that deadlock.
+    """
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
+            {"key": key},
+        )
+    elif dialect == "sqlite":
+        db.execute(
+            text("UPDATE organizations SET name = name WHERE id = :key"),
+            {"key": key},
+        )
+
+
+def lock_audit_chain(db: DbSession, organization_id: str) -> None:
+    """Serialize audit-chain head allocation for one tenant inside the transaction.
+
+    Without this, two concurrent requests can read the same chain head: one
+    commits, the other hits ``uq_audit_org_sequence`` (or forks the hash chain
+    when the constraint is absent).
+    """
+    lock_sequence(db, f"audit:{organization_id}")
+
+
 def append_audit(
     db: DbSession,
     *,
@@ -51,36 +93,47 @@ def append_audit(
     policy_version: int | None = None,
     created_at: str | None = None,
 ) -> AuditEvent:
-    last = (
-        db.query(AuditEvent)
-        .filter(AuditEvent.organization_id == organization_id)
-        .order_by(desc(AuditEvent.sequence_number))
-        .first()
-    )
-    sequence = (last.sequence_number + 1) if last else 1
-    previous = last.event_hash if last else GENESIS
-    payload = {
-        "sequence_number": sequence,
-        "event_type": event_type,
-        "organization_id": organization_id,
-        "actor_type": actor_type,
-        "actor_id": actor_id,
-        "action_request_id": action_request_id,
-        "decision": decision,
-        "reason_code": reason_code,
-        "policy_id": policy_id,
-        "policy_version": policy_version,
-        "created_at": created_at or now(),
-    }
-    event = AuditEvent(
-        id=uid("evt-"),
-        **payload,
-        previous_hash=previous,
-        event_hash=sha256(previous + canonical(payload)),
-    )
-    db.add(event)
-    db.flush()
-    return event
+    lock_audit_chain(db, organization_id)
+    # SAVEPOINT-scoped retry: on SQLite (no advisory lock) two sessions can still
+    # read the same head. Rolling back to the savepoint discards only this append,
+    # not the caller's earlier pending writes, then re-reads the committed head.
+    for attempt in range(_MAX_SEQUENCE_RETRIES):
+        try:
+            with db.begin_nested():
+                last = (
+                    db.query(AuditEvent)
+                    .filter(AuditEvent.organization_id == organization_id)
+                    .order_by(desc(AuditEvent.sequence_number))
+                    .first()
+                )
+                sequence = (last.sequence_number + 1) if last else 1
+                previous = last.event_hash if last else GENESIS
+                payload = {
+                    "sequence_number": sequence,
+                    "event_type": event_type,
+                    "organization_id": organization_id,
+                    "actor_type": actor_type,
+                    "actor_id": actor_id,
+                    "action_request_id": action_request_id,
+                    "decision": decision,
+                    "reason_code": reason_code,
+                    "policy_id": policy_id,
+                    "policy_version": policy_version,
+                    "created_at": created_at or now(),
+                }
+                event = AuditEvent(
+                    id=uid("evt-"),
+                    **payload,
+                    previous_hash=previous,
+                    event_hash=sha256(previous + canonical(payload)),
+                )
+                db.add(event)
+                db.flush()
+            return event
+        except IntegrityError as exc:
+            if not _is_sequence_collision(exc) or attempt == _MAX_SEQUENCE_RETRIES - 1:
+                raise
+    raise AssertionError("unreachable")
 
 
 def event_dict(event: AuditEvent) -> dict:

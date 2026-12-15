@@ -6,7 +6,7 @@ from fastapi.responses import PlainTextResponse
 from sqlalchemy import desc
 from sqlalchemy.orm import Session as DbSession
 
-from app.audit import append_audit, sign_anchor, verify_anchors, verify_chain
+from app.audit import append_audit, lock_audit_chain, sign_anchor, verify_anchors, verify_chain
 from app.core.exceptions import ApiError
 from app.core.security import get_current_user, require_roles
 from app.core.utils import now
@@ -83,6 +83,9 @@ def _anchor_dict(anchor: AuditAnchor) -> dict:
 @audit_router.post("/anchor")
 def create_anchor(body: AnchorIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
     tenant = org_id(user)
+    # Hold the tenant chain lock across the head read, anchor insert and the
+    # audit.anchored event so concurrent anchor requests cannot race.
+    lock_audit_chain(db, tenant)
     head = db.query(AuditEvent).filter(AuditEvent.organization_id == tenant).order_by(desc(AuditEvent.sequence_number)).first()
     if not head:
         raise ApiError(400, "There are no audit events to anchor yet.")
