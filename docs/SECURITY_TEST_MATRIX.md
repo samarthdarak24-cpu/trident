@@ -70,3 +70,8 @@ plus fresh live proofs under the Ollama-selected tenant: MCP deny/allow/revoke i
 — SQLite write lock held during provider calls (concurrent login `database is locked` 500) — fixed
 by committing before provider network calls and a 30 s busy timeout. Final suite after fixes:
 **84 passed, 1 skipped**. See `docs/LIVE_WORKFLOWS.md` "Full audit pass" for commands and run IDs.
+
+
+## Ultimate audit regression result
+
+Final backend suite after security/browser repairs: **86 passed, 4 skipped in 53.45 s**; added regression `test_browser_selector_with_multiple_matches_uses_first`. Live security probes: ALLOW/DENY/REQUIRE_APPROVAL, exact-argument approval, replay 409, tenant-scoped MCP denial, audit chain verify and SSE replay all passed. No existing test was weakened or removed.

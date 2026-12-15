@@ -149,3 +149,57 @@ def test_browser_selector_with_multiple_matches_uses_first(monkeypatch):
     result = adapter.capture(url="https://example.com", selector="p")
     assert result["text"] == "first matching paragraph"
     assert page.locators[0].used_first is True
+
+
+def test_browser_fill_form_sets_each_synthetic_field(monkeypatch):
+    """Field values reach the browser locator; submission remains a separate flag (DEF-23)."""
+    from types import SimpleNamespace
+    from dataclasses import replace
+
+    from app.core.config import settings as base_settings
+    from app.tools.browser import BrowserAdapter
+
+    class FakeLocator:
+        def __init__(self, selector, log):
+            self.selector = selector
+            self.log = log
+            self.used_first = False
+
+        @property
+        def first(self):
+            self.used_first = True
+            return self
+
+        def fill(self, value):
+            self.log.append((self.selector, value, self.used_first))
+
+    log = []
+    class FakePage:
+        def goto(self, url, **kwargs):
+            return SimpleNamespace(status=200)
+
+        @property
+        def url(self):
+            return "https://example.com/form"
+
+        def locator(self, selector):
+            return FakeLocator(selector, log)
+
+        def evaluate(self, script):
+            log.append(("SUBMIT", script, True))
+
+    context = SimpleNamespace(new_page=lambda: FakePage(), close=lambda: None)
+    browser = SimpleNamespace(new_context=lambda: context, close=lambda: None, version="test")
+    monkeypatch.setattr(
+        "app.tools.browser.settings",
+        replace(base_settings, enable_browser=True, browser_allowed_domains=("example.com",), tool_timeout_seconds=5),
+    )
+    adapter = BrowserAdapter()
+    monkeypatch.setattr(adapter, "_launch", lambda: (SimpleNamespace(stop=lambda: None), browser))
+    fields = {"input[name=name]": "QA Tester", "input[name=email]": "qa@example.com",
+              "input[name=subject]": "QA subject", "textarea[name=message]": "QA message"}
+    result = adapter.fill_form(url="https://example.com/form", fields=fields, submit=False)
+    assert result["submitted"] is False
+    assert [x[0] for x in log] == list(fields.keys())
+    assert [x[1] for x in log] == list(fields.values())
+    assert all(x[2] for x in log)

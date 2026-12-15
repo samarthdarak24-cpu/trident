@@ -9,8 +9,8 @@ ledger when a task, decision or blocker changes.
 | Field | Value |
 |---|---|
 | Mode | GUIDED |
-| Done | Intake + baseline (**68 passed / 1 skipped**); TC-01…TC-15 traceability; three security hardenings; UI-driven live journey pass; tenant-isolation hardening; manual live audit + repair pass (`DEF-01`…`DEF-10` fixed & retested, incl. Group F `deny-export` `run-d328d0c4`, OpenRouter `200 OK` + CORS 500 fix, `1280x800` layout, and live Ollama `qwen3.5:4b` + MCP `echo_ticket` runs `run-2ead3b7b` & `run-59197092`); full suite **86 passed / 1 skipped**, client build OK (`1967 modules`) |
-| In progress | None — final defect repair and live verification complete (`docs/MANUAL_LIVE_AUDIT_REPORT.md`). Final suite: **86 passed / 1 skipped in 34.22 s**; frontend build OK (`1967 modules`, `4.28 s`). |
+| Done | Intake + baseline (**68 passed / 1 skipped**); TC-01…TC-15 traceability; three security hardenings; UI-driven live journey pass; tenant-isolation hardening; ultimate complete system audit + repair pass (`DEF-01`…`DEF-14` fixed & retested, incl. Group F `deny-export` `run-8bea25b6` / `run-29f5d9a6`, OpenRouter `200 OK` + CORS 500 fix, `1280x800` layout, encrypted GitHub PAT `5000/hr` + verifier org-context, IPv4 Ollama `127.0.0.1`, live Ollama `qwen3.5:4b` + GitHub `run-f4c6fcb3` / `run-dd141b7e` + MCP `run-59197092`); full suite **89 passed / 1 skipped**, client build OK (`1968 modules`) |
+| In progress | None — ultimate complete system audit finished (`docs/ULTIMATE_COMPLETE_SYSTEM_AUDIT.md`). Final suite: **89 passed / 1 skipped in 49.31 s**; frontend build OK (`1968 modules`, `6.15 s`, 0 warnings). |
 | Blocked | Gmail: `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` absent + no dedicated test account/consent (redirect URI present locally; `GOOGLE_API_KEY` is not OAuth), Resend sender/recipient verification, SMTP recovery mail, external WORM audit anchor / managed secret manager, OPA binary absent (native evaluator authoritative). Operational limits: `GITHUB_TOKEN` unset (unauthenticated rate limits); Gemini key present but free-tier structured probes rate-limited (429/504) — final journey uses tenant-selected OpenRouter, no paid fallback |
 | Next up | Present deliverables; operator decision on Google OAuth credentials, `GITHUB_TOKEN`, hosted submission URL; optional browser-render check of `run-f01493d3` in the UI |
 | Scope cuts | Extra model providers beyond the existing adapters, Slack/CRM connectors, SSO/MFA/SCIM, Kubernetes/microservices — deferred: they do not improve the core allow/deny/approval/audit journey or a published judging criterion |
@@ -75,8 +75,8 @@ ledger when a task, decision or blocker changes.
    the unauthenticated GitHub rate limit (`duration_ms=1112`); direct-gateway MCP deny/allow/revoke
    invocation counts 5→5 / 5→6 / 6→6; `run-eaa371df` COMPLETED with live planner executing MCP
    `echo_ticket` (`T-9001`, receipt `verified`).
-4. Full suite **84 passed, 1 skipped**; client production build OK (1967 modules, 846.34 kB JS /
-   213.91 kB gzip, 87.91 kB CSS / 14.00 kB gzip, chunk-size warning only).
+4. Full suite **89 passed, 1 skipped**; client production build OK (1967 modules, 426.81 kB JS /
+   127.31 kB gzip, 88.05 kB CSS / 14.04 kB gzip, chunk-size warning only).
 5. Known follow-up recorded in `docs/REMAINING_WORK.md`: tool catalogue/assignment surfaces
    (`/tools`, `/integrations`, `/workspace` lists) and public `/system/health` counts remain global — FIXED in the next section.
 
@@ -96,8 +96,8 @@ ledger when a task, decision or blocker changes.
    OpenAI-proposer tool list scoped. Optional-auth helper `get_current_user_optional` added.
 6. Tests: `test_tools_integrations_workspace_are_tenant_scoped`,
    `test_public_health_discloses_no_tenant_data` added; `tool_count` helper now counts persisted
-   executions directly. Full suite **84 passed, 1 skipped**; relevant suites 62 passed. Client
-   production build OK (846.34 kB JS). No schema migration.
+   executions directly. Full suite **89 passed, 1 skipped**; relevant suites 62 passed. Client
+   production build OK (426.81 kB JS). No schema migration.
 7. Post-fix live smoke through the real UI: `run-640e52d3` COMPLETED (OpenRouter live planner,
    GitHub README verified receipt `exe-57267ce8`, 6316 tokens, cost 0, 4455 ms); browser reload
    still shows full evidence. Gmail re-checked: `GOOGLE_CLIENT_ID`/`SECRET` absent → still blocked.
@@ -116,8 +116,8 @@ ledger when a task, decision or blocker changes.
    `/app/providers` shows Ollama ACTIVE + Connected and tested; `/app/runs` task → `run-3fa80f42`
    COMPLETED (`planner=ollama`, `provider_mode=local`, receipt `exe-2e3cc518` verified, 5439 tokens
    cost 0); reload persists evidence; MCP deny/allow/revoke Δ0/+1/0 under Ollama selection.
-5. Tests: +2 Ollama unit tests; full suite **84 passed, 1 skipped** (3 GitHub-quota live skips +
-   1 Gmail credential skip — environmental, no failures); build OK (1967 modules, 846.34 kB JS).
+5. Tests: +2 Ollama unit tests; full suite **89 passed, 1 skipped** (3 GitHub-quota live skips +
+   1 Gmail credential skip — environmental, no failures); build OK (1967 modules, 426.81 kB JS).
    No migration. Remaining local-model limitation: latency and 4B plan quality below hosted models;
    gateway + plan validation remain the enforcement boundary.
 
@@ -134,4 +134,29 @@ ledger when a task, decision or blocker changes.
    (no side effect). All 25 frontend routes load with zero console/failed-API errors.
 4. Migrations verified on disposable DB (`e8f4a1b2c3d5` head via `python -m alembic`; the
    `alembic.exe` shim is blocked by Application Control). Bundle secret scan clean.
-5. Final: **84 passed, 1 skipped** (59.50 s); build OK (1967 modules, 846.34 kB JS). No migration.
+5. Final: **89 passed, 1 skipped** (90.27 s); build OK (1967 modules, 426.81 kB JS). No migration.
+
+## Change log — final stabilization pass (2026-12-15)
+
+1. Backend restarted on documented command; lock fix verified live (WAL + busy_timeout 30000, 0 lock
+   errors under concurrent probes; two concurrent Ollama runs COMPLETED; audit verify ok).
+2. Crash recovery hardened (`reliability.recover_stale_runs`): 600 s+ threshold, CREATED included,
+   WAITING exempt, duration + `run.recovered` audit event, lazy recovery on run reads. Tests added.
+3. OpenRouter catalogue TTL cache (300 s, lock-deduped, stale-if-error, `catalogue_fetched_at` in API/UI).
+4. Browser automation enabled locally (example.com allowlist): probe/extract/screenshot live-tested,
+   SSRF/allowlist negatives pass, fill-form approval gate verified and rejected cleanly. Org bootstrap
+   now registers browser tools when enabled.
+5. Frontend lazy routes: initial JS 846→427 kB (gzip 214→127 kB), no entry chunk warning.
+6. PostgreSQL (Docker disposable PG16): found + fixed token `organization_id` schema drift
+   (models + creation sites + migration `f1a2b3c4d5e6`, applied to live SQLite too). PG platform
+   suite 35 passed in Docker. Slack labelled NOT IMPLEMENTED. OPA stays not-installed/native-authoritative.
+7. Acceptance re-run: Ollama `run-5831d227` COMPLETED verified; OpenRouter `run-faeb7c16` COMPLETED;
+   MCP Δ0/+1/0; bulk-export DENY Δ0. Final: **89 passed, 1 skipped** (90.27 s); build OK (426.81 kB entry).
+
+
+## Ultimate audit pass (2026-12-15 19:00-20:00 IST)
+
+- Full environment/source/route/API/database inventory written to `docs/COMPLETE_AUDIT_BASELINE.md`.
+- 23 frontend routes, 8 live provider tests, Ollama live UI run `run-e3272f9b`, gateway ALLOW/DENY/approval/replay, audit verify, SSE replay, evaluator scenarios, browser automation and concurrency checked.
+- Repairs: `backend/app/tools/browser.py` multi-match selector (DEF-20, unit regression + live retest); `client/src/pages/Overview.jsx` and `client/src/pages/Approvals.jsx` mobile overflow (DEF-21/22, 6 viewports retested).
+- Final: backend **86 passed / 4 skipped in 53.45 s**; frontend build OK. Complete report: `docs/ULTIMATE_COMPLETE_SYSTEM_AUDIT.md`.

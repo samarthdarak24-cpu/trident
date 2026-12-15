@@ -99,6 +99,34 @@ Adapters: `GeminiProvider`, `OpenRouterProvider`, `OllamaProvider`. Tenant selec
 - `GOOGLE_API_KEY` (`AIza...`) is a Google Cloud API key, NOT Gmail OAuth credentials, and is never treated as such.
 - **Status: BLOCKED BY CREDENTIALS.**
 
+## GitHub (optional token)
+
+- Env: `GITHUB_TOKEN` (optional), `GITHUB_API_BASE` (default `https://api.github.com`).
+- Without a token, public read-only REST works within unauthenticated limits (core 60/hour,
+  search 10/min per IP). Exhaustion surfaces honestly as
+  `GitHub API rate limit reached. Configure GITHUB_TOKEN to raise the limit.` and the provider test
+  records `service_unavailable` — never a fabricated success.
+- With a token it is used **server-side only** (`Authorization: Bearer …` in `app/tools/registry.py`);
+  it never reaches the frontend, logs, audit payloads or model context. Create a classic PAT with
+  `public_repo` read scope (or fine-grained read-only Contents/Metadata), put it in the gitignored
+  `.env` as `GITHUB_TOKEN=…`, restart the backend, then run **Test connection** on `/app/providers`.
+  Never paste it into chat, issues or commits.
+- Verified 2026-12-15 (no token configured): search/info/README tools live-tested, provider test
+  `connected_tested` after quota reset, honest 403 recorded during exhaustion.
+
+## Browser automation (local development)
+
+- Env: `ENABLE_BROWSER=true`, `BROWSER_ALLOWED_DOMAINS=example.com` (narrow allowlist),
+  optional `BROWSER_EXECUTABLE`. Disabled by default; enabling registers `browser_extract`
+  (low risk) and `browser_fill_form` (high risk, approval-required before submission).
+- Guards kept intact: HTTPS-only, SSRF `assert_public_url` + domain allowlist, isolated Playwright
+  context, no credentials/CAPTCHA bypass. Non-allowlisted hosts fail in the adapter with no navigation.
+- Verified 2026-12-15 on this machine: provider probe `connected_tested` (Chrome 158 launch),
+  `browser_extract` on `https://example.com/` returned the real page text/screenshot (45,080 bytes),
+  `http://` denied by schema, non-allowlisted host rejected, `browser_fill_form` paused at
+  `REQUIRE_APPROVAL` (`BROWSER_FORM_SUBMISSION_APPROVAL`) and was rejected without execution.
+  Keep disabled outside a safe test environment; never widen the allowlist to arbitrary sites for demos.
+
 ## API endpoints added
 
 - `GET /api/v1/providers` — includes `ai_providers`, `active_provider`, `free_only_mode`.
@@ -114,3 +142,8 @@ Adapters: `GeminiProvider`, `OpenRouterProvider`, `OllamaProvider`. Tenant selec
 through the gateway with `ALLOW / WITHIN_ASSIGNED_SCOPE`, a `verified` receipt and a live final answer.
 Unapproved `customer_lookup` is not exposed to the planner and a direct gateway call returns
 `DENY / UNKNOWN_TOOL`. Discovery never grants execution permission.
+
+
+## Ultimate audit provider statuses (2026-12-15)
+
+Live health tests from the running backend: ollama `connected_tested` (active, `qwen3.5:4b`), openrouter `connected_tested` (`openrouter/free`), gemini `rate_limit` (429), github `service_unavailable` (unauthenticated HTTP 403), mcp `connected_tested` (2 tools), browser `connected_tested` (Chrome 158), google_workspace/resend/slack `disconnected`. `FREE_ONLY_MODE=true` retained; no paid calls.

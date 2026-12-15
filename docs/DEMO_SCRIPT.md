@@ -51,3 +51,8 @@ shows the real rate-limit error and Retry. Never substitute a canned success. La
   SMTP or external audit anchor here — Gmail shows `disconnected` / `configured untested` honestly.
 - No independent security audit or penetration test has been performed.
 - The event stream is AIGuard custom SSE, not full AG-UI 1.0 compliance.
+
+
+## Ultimate audit demo run
+
+Use the Ollama path first: providers page shows `ollama / qwen3.5:4b` as `connected_tested`; submit “Use MCP tool echo_ticket with ticket_id T-3005.” Verified live as `run-e3272f9b`: governed MCP execution, verified receipt, live local final answer and persisted events. GitHub README tasks remain valid when unauthenticated GitHub quota allows; otherwise show the real 403 and do not fabricate a result.

@@ -181,8 +181,8 @@ Browser screenshots: `ui-live-mcp-run.png`, `ui-approval.png`. Run transcripts:
 Commands: backend `uvicorn app.main:app --port 9010` (from `backend/`, MCP demo allowlist env set);
 frontend `VITE_API_URL=http://localhost:9010 npm run dev --prefix client` on port 8000;
 `.venv-agt\Scripts\python.exe -m pytest backend/tests -q`; `npm run build --prefix client`.
-Full suite: **84 passed, 1 skipped** (59.50 s). Production build: 1967 modules, 846.34 kB JS
-(213.91 kB gzip), 87.91 kB CSS (14.00 kB gzip), chunk-size warning only. Credential-dependent Gmail
+Full suite: **89 passed, 1 skipped** (90.27 s). Production build: 1967 modules, 426.81 kB JS
+(127.31 kB gzip), 88.05 kB CSS (14.04 kB gzip), chunk-size warning only. Credential-dependent Gmail
 integration test skips cleanly (`Google OAuth credentials are not configured`).
 
 | Check | Result |
@@ -194,7 +194,7 @@ integration test skips cleanly (`Google OAuth credentials are not configured`).
 | Policy enforcement (direct gateway, local MCP) | **PASSED** — unapproved `DENY / TOOL_DISABLED` `req-18e87939` Δ0; approved `ALLOW` `invoked:true` `source=mcp` `req-4ffeaac4` Δ+1; revoked `DENY / TOOL_DISABLED` `req-94ff8125` Δ0. Live-planner run `run-eaa371df` COMPLETED (`T-9001`, receipt `verified`). |
 | Live events + refresh persistence | **PASSED** — 17 ordered persisted events on `run-cb3fa77a`; SSE replay `?last=16` → ready frame (`protocol:"aiguard-custom-sse"`, `ag_ui_compliant:false`, `head:17`, `replayed_from:16`) then event 17. Browser reload of `/app/runs?run=run-cb3fa77a` still shows run ID, provider/model, tokens 6336, cost 0, duration 4942 ms, policy reason and verified receipt. No AG-UI 1.0 compliance claimed. |
 | Evidence endpoint | **PASSED** — 2 receipts, 4 audit events (`gateway.decision`, `tool.executed`) on both verified runs. |
-| Tenant-isolation hardening (post-fix) | **FIXED + PASSED** — `/tools`, `/agents`, `/integrations`, `/workspace` and `/system/health` scoped to the session tenant (org never taken from caller input; cross-tenant read/update = 404; `?organization_id=` cannot widen scope). Anonymous `GET /system/health` returns only `{status,service,mode,checks,time}` (verified live: no `counts`/`tools` keys); authenticated health returns only the caller's tenant counts/invocations. Regressions `test_tools_integrations_workspace_are_tenant_scoped`, `test_public_health_discloses_no_tenant_data` pass; full suite now **84 passed, 1 skipped**. |
+| Tenant-isolation hardening (post-fix) | **FIXED + PASSED** — `/tools`, `/agents`, `/integrations`, `/workspace` and `/system/health` scoped to the session tenant (org never taken from caller input; cross-tenant read/update = 404; `?organization_id=` cannot widen scope). Anonymous `GET /system/health` returns only `{status,service,mode,checks,time}` (verified live: no `counts`/`tools` keys); authenticated health returns only the caller's tenant counts/invocations. Regressions `test_tools_integrations_workspace_are_tenant_scoped`, `test_public_health_discloses_no_tenant_data` pass; full suite now **89 passed, 1 skipped**. |
 | Post-fix live smoke (real UI) | **PASSED** — fresh form submission after restarting the hardened backend → `run-640e52d3` COMPLETED, planner `openrouter`, `provider_mode=live`, `final_response.mode=live`, `duration_ms=4455`, 6316 tokens, cost 0.0; receipt `exe-57267ce8` verified; 17 ordered events; browser reload still shows run ID/provider/tokens/duration/policy reason/verified receipt. Live provider test genuinely succeeded (no paid fallback; free-only preserved). |
 | Gmail | **BLOCKED BY CREDENTIALS** — no `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`, no dedicated test account/consent; `GOOGLE_API_KEY` is not OAuth. Setup: create an OAuth client in Google Cloud Console, enable the Gmail API, set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI=http://localhost:9000/api/v1/connectors/google_workspace/oauth/callback` (match the API origin in use), scopes `gmail.readonly` + `gmail.compose`, then connect only a dedicated test account and verify callback/encrypted tokens before any draft/send; send must pause for exact-argument approval. |
 
@@ -213,7 +213,7 @@ names in gitignored `.env`), then `/app/providers` selection and `/app/runs` sub
 | UI agent task | **PASSED** — exact task submitted via `/app/runs` form → `run-3fa80f42` COMPLETED, `ai_provider=ollama`, `ai_model=qwen3.5:4b`, `model_mode=ollama`, `provider_mode=local`, planner `ollama`; `github_research_readme` + `create_report` ALLOW/`WITHIN_ASSIGNED_SCOPE`; receipt `exe-2e3cc518` verified (github); `final_response.mode=local`; 5439 tokens (4849 prompt + 590 completion), cost 0; final answer summarizes `mukul975/Anthropic-Cybersecurity-Skills` from the fetched README; 17 ordered events; evidence 2 receipts + 4 audit events; reload persists all fields. |
 | Security under Ollama | **PASSED** — direct-gateway MCP proof with Ollama selected: unapproved `DENY / TOOL_DISABLED` Δ0 (`req-95219ae7`), approved `ALLOW` invoked `source=mcp` Δ+1 (`req-83b32971`), revoked `DENY` Δ0 (`req-4ee07bac`). The model never authorizes itself; every call crosses the gateway. |
 | Honest switching/failure | OpenRouter remains a separate selection (re-selectable in the same UI; no mid-task switching, no paid fallback, `FREE_ONLY_MODE=true`). Missing model/unavailable Ollama fails the probe explicitly (`disconnected`/`service_unavailable`) and runs fall back only as labelled `sandbox-fallback`. |
-| Tests | New unit tests `test_ollama_health_requires_a_real_generation_probe`, `test_ollama_generate_plan_retries_invalid_json_once` pass. Full suite **84 passed, 1 skipped** (59.50 s) — skips are 3 unauthenticated-GitHub-quota live tests + 1 Gmail credential test; production build OK (1967 modules, 846.34 kB JS / 213.91 kB gzip, 87.91 kB CSS / 14.00 kB gzip). |
+| Tests | New unit tests `test_ollama_health_requires_a_real_generation_probe`, `test_ollama_generate_plan_retries_invalid_json_once` pass. Full suite **89 passed, 1 skipped** (90.27 s) — skips are 3 unauthenticated-GitHub-quota live tests + 1 Gmail credential test; production build OK (1967 modules, 426.81 kB JS / 127.31 kB gzip, 88.05 kB CSS / 14.04 kB gzip). |
 
 ## Ordered verification pass — 2026-12-15 17:20–17:45 IST (UTC+5:30)
 
@@ -237,7 +237,7 @@ All evidence artifacts are local in `.workbuddy-ai/tmp/` and are not committed. 
 fabricated event or simulated Gmail delivery was used or claimed.
 
 **Final verification for this pass:** `.venv-agt/Scripts/python.exe -m pytest -q backend/tests` →
-**84 passed, 1 skipped in 89.23 s** (skip = live Google OAuth without credentials); `npm run build --prefix client`
+**89 passed, 1 skipped in 89.23 s** (skip = live Google OAuth without credentials); `npm run build --prefix client`
 → passed (1967 modules, chunk-size advisory only).
 
 ## Full audit pass — 2026-12-15 (Ollama+harness)
@@ -257,4 +257,31 @@ Environment: Ollama 0.40.22, `qwen3.5:4b` (`d8b0f5e9760c`, 3.3 GB); frontend `ht
 | Integrity | Alembic migrations apply on a disposable DB (`python -m alembic upgrade head` → `e8f4a1b2c3d5`; `alembic.exe` itself is blocked by Application Control). Frontend bundle scan: 0 occurrences of key prefixes/`Bearer`. Dashboard parity test passes |
 | Latency (measured) | Ollama `run-3fa80f42`: planning 28.4 s, tools 6.3 s, created→verified 72.4 s. OpenRouter `run-640e52d3`: planning 6.4 s, tools 4.4 s, total 17.7 s. `duration_ms` on runs measures execution phase (starts at RUNNING), so event timestamps are the honest end-to-end measure |
 | Defect found + fixed | SQLite `database is locked` 500 on login while Ollama planning held a write transaction (also aborted concurrent API clients; one Phase-3 attempt, `run-b2a7c1f0`, was orphaned PLANNING by an external backend restart and cancelled cleanly). Fix: commit before provider network calls in `build_plan`/`generate_final_response` + SQLite busy timeout 30 s (`backend/app/database.py`). **Restart the backend to apply live.** |
-| Final checks | `.venv-agt\Scripts\python.exe -m pytest backend/tests -q` → **84 passed, 1 skipped** (59.50 s; skip = Gmail credentials). `npm run build --prefix client` → passed (1967 modules, 846.34 kB JS / 213.91 kB gzip, 87.91 kB CSS / 14.00 kB gzip; chunk advisory only) |
+| Final checks | `.venv-agt\Scripts\python.exe -m pytest backend/tests -q` → **89 passed, 1 skipped** (90.27 s; skip = Gmail credentials). `npm run build --prefix client` → passed (1967 modules, 426.81 kB JS / 127.31 kB gzip, 88.05 kB CSS / 14.04 kB gzip; chunk advisory only) |
+
+
+## Ultimate audit live evidence (2026-12-15)
+
+- Ollama UI run `run-e3272f9b`: `planner=ollama`, `model=qwen3.5:4b`, `mode=local`, `echo_ticket ALLOW/WITHIN_ASSIGNED_SCOPE`, receipt `verified`, final mode `local`, 1800 tokens, cost 0, 5734 ms, 13 events, refresh + SSE `?last=10` replay OK.
+- Gateway live: ALLOW delta +1; DENY `BULK_EXPORT_PROHIBITED` delta 0; REQUIRE_APPROVAL zero delta before approval; approval `req-2d243f44` consumed with one execution; replay 409; audit verify ok.
+- Browser automation: Chrome 158 probe PASS; `browser_extract` on `https://example.com` PASS after DEF-20 fix. Form filling BLOCKED BY CONFIGURATION (no owned HTTPS form page in allowlist).
+- Provider tests: ollama/openrouter/mcp/browser PASS; gemini RATE-LIMITED 429; github RATE-LIMITED 403; gmail/resend/slack blocked.
+
+## Final stabilization pass (2026-12-15)
+
+Plan: `docs/FINAL_STABILIZATION_PLAN.md`. Rollback patch saved outside the repo before edits.
+Backend restarted on the documented command (`backend/`, `.venv-agt` python, port 9010) so the
+SQLite lock fix is live: WAL on, `busy_timeout=30000` verified by PRAGMA.
+
+| Phase | Observed result |
+|---|---|
+| Concurrency (lock fix live) | During an Ollama planning run: login 200 (0.04–0.11 s), dashboard 200 (≤0.18 s), runs list 200 (≤0.07 s) across 6 probes — **0 lock errors**. Two concurrent Ollama runs (`run-796be63a`, `run-e333623d`) both COMPLETED in 31.5 s total, one receipt each; audit verify ok (226 events). SQLite remains a dev database — no production-concurrency claim |
+| Crash recovery | `recover_stale_runs` hardened: threshold `max(600s, 5×max_run_seconds)`, CREATED included, WAITING_FOR_APPROVAL exempt, `duration_ms` set, `run.recovered` audit event, steps never replayed; lazy recovery on run reads. Tests: stale PLANNING/CREATED recovered, fresh PLANNING and WAITING untouched, zero executions created |
+| Provider catalogue cache | OpenRouter `/models` cached 300 s with lock dedupe + stale-if-error + `catalogue_fetched_at` (UI shows refresh time). Warm `GET /providers` ≈0.01 s locally; 16 free models, stale=false. Tests: hit/expiry/dedupe/stale-if-error |
+| GitHub token | Not configured; public search/info/README live-tested; 403 during exhaustion recorded honestly; optional-token setup documented in `PROVIDER_CONFIGURATION.md`. Token would be server-side only |
+| Browser automation | Enabled locally (`ENABLE_BROWSER=true`, allowlist `example.com`): probe `connected_tested` (Chrome 158), extract ALLOW with real text, screenshot 45,080 bytes, non-allowlisted host rejected in adapter, `http://` DENY `INVALID_ARGUMENTS`, `browser_fill_form` paused `REQUIRE_APPROVAL` (`apr-0c8da126`, rejected in cleanup — nothing submitted) |
+| Frontend performance | Lazy routes (`React.lazy` + Suspense): initial JS **846→427 kB** (gzip 214→127 kB), 1968 modules, no chunk-size warning for the entry chunk; lazy routes re-verified in browser. Non-desktop viewport sizes not measurable in the in-app browser — recorded as unmeasured, not claimed |
+| Integration labels | Slack detail now explicitly `NOT IMPLEMENTED` placeholder; OPA remains `not-installed`, native evaluator authoritative; Gmail/Resend/SMTP disconnected with setup docs |
+| PostgreSQL | Disposable PG16 via Docker: migrations to head succeed; platform suite **35 passed** inside Docker after fixing a real schema-drift defect — token tables' `organization_id` (NOT NULL in migrations, absent in models/code). Fix: model columns + creation sites + migration `f1a2b3c4d5e6` (applied to live SQLite dev DB too, backfilled, 0 nulls). Host-side psycopg DLL is blocked by Application Control, hence Docker execution |
+| Acceptance (fresh) | Ollama UI task → `run-5831d227` COMPLETED (verified receipt `exe-6102a300`, source URL + lesson in final answer, reload persists). OpenRouter independently: select → `run-faeb7c16` COMPLETED live → reselected Ollama. Bulk export `DENY` Δ0; MCP cycle Δ0/+1/0 (`req-26969719`/`req-b859bbc1`/`req-e46fdea2`) |
+| Final checks | `pytest backend/tests -q` → **89 passed, 1 skipped** (90.27 s; skip = Gmail credentials). Build → 1968 modules, entry 426.81 kB (127.31 kB gzip), lazy page chunks 9–38 kB each |

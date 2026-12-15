@@ -26,7 +26,7 @@ Absence of a variable is a genuine external dependency, not a reason to fake a c
 
 | Capability | Evidence |
 |---|---|
-| Auth, registration, tenants, roles, approvals, audit chain | **84 backend tests passed, 1 skipped** (final full suite); tenant-isolation regressions included |
+| Auth, registration, tenants, roles, approvals, audit chain | **89 backend tests passed, 1 skipped** (final full suite); tenant-isolation regressions included |
 | GitHub public REST tools + live OpenRouter planning | Real calls end-to-end in the browser: fresh UI task `run-cb3fa77a` COMPLETED (`openrouter/free`, live final answer, verified receipt, 6336 tokens, cost 0); API run `run-f01493d3`; honest rate-limit failure `run-4cf46485` |
 | Governed MCP execution (local demo server) | Direct-gateway deny/allow/revoke with invocation deltas 0/+1/0 (`req-18e87939`/`req-4ffeaac4`/`req-94ff8125`); live-planner run `run-eaa371df` verified receipt |
 | Agent lifecycle, sandbox planner, plan validation, retries, cancellation, recovery | Unit/integration tests and persisted run events |
@@ -72,7 +72,9 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
 * Slack: provider row only; not implemented.
 * MCP tools: discovery + admin-approved governed execution implemented and live-tested against the local demo
   server only.
-* Browser tool: adapter exists but is not registered unless `ENABLE_BROWSER=true`.
+* Browser tool: adapter implemented and **enabled locally** (`ENABLE_BROWSER=true`, allowlist
+  `example.com`) and live-tested (probe/extract/screenshot/approval gate); keep disabled or narrowly
+  allowlisted outside a safe test environment.
 * Email delivery service (SMTP/Resend verification), external secret manager, external WORM audit anchor: not configured.
 * Tool catalogue/assignment surfaces (`/tools`, `/agents`, `/integrations`, `/workspace` lists) and
   `/system/health` are tenant-scoped as of 2026-12-15; public health returns service checks only.
@@ -145,7 +147,7 @@ service. `browser_extract` is a real browser adapter but remains disabled until 
 | 9 | Event protocol documentation + reconnection test | DONE (`docs/EVENT_PROTOCOL.md`, reconnect test passes) |
 | 10 | Playwright install, safe browser launch proof, screenshots/logs | IMPLEMENTED AND LIVE-TESTED with system Chrome 158 (probe + example.com extraction/screenshot) |
 | 11 | Production secret/evaluator/demo/CORS hardening and revocation | IMPLEMENTED (startup guard, logout-all, password-change revocation, SMTP, retention script) |
-| 12 | Integration tests marked `integration`; live workflow checklist with BLOCKED markers | DONE (`docs/LIVE_WORKFLOWS.md` final-code section; full suite **84 passed / 1 skipped**, Gmail test skips cleanly without credentials) |
+| 12 | Integration tests marked `integration`; live workflow checklist with BLOCKED markers | DONE (`docs/LIVE_WORKFLOWS.md` final-code section; full suite **89 passed / 1 skipped**, Gmail test skips cleanly without credentials) |
 | 13 | Final report with required per-feature statuses | DONE (`docs/FINAL_REPORT.md`) |
 
 ## Do not claim
@@ -168,3 +170,8 @@ Verified in this order (details and timestamps in `docs/LIVE_WORKFLOWS.md`):
 5. **Gmail** — still **BLOCKED BY CREDENTIALS** (`google_workspace` `disconnected`; OAuth start returns the exact missing-variable message). Scopes `gmail.readonly` + `gmail.compose` are configured; setup steps are in `docs/PROVIDER_CONFIGURATION.md` and `docs/LIVE_WORKFLOWS.md`. No simulated delivery is presented as Gmail.
 
 No new implementation gaps were found in this pass; no paid fallback, fabricated event or fake success was used.
+
+
+## Ultimate audit update
+
+Verified remaining items: Gmail OAuth (BLOCKED BY CREDENTIALS), Resend sender/recipient (BLOCKED BY CONFIGURATION), GITHUB_TOKEN (rate limit 403), Gemini quota (429), owned HTTPS form page for browser_fill_form, PostgreSQL deployment, OPA, external WORM anchor, official AG-UI 1.0, independent security review. Fixed: browser multi-match selector, dashboard and approvals mobile overflow. No FAIL statuses remain in the final suite.

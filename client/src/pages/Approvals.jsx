@@ -109,8 +109,8 @@ export default function Approvals() {
       <StatCard icon={Clock3} label="Expired / invalidated" value={stats.expired} sub="Failed closed without execution" meta="No replay" toneName="violet" />
     </div>
 
-    <div className="grid items-start gap-4 lg:grid-cols-12">
-      <motion.article {...fadeUp} transition={{ delay: .05 }} className="card flex flex-col overflow-hidden lg:col-span-5">
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+      <motion.article {...fadeUp} transition={{ delay: .05 }} className="card flex min-w-0 flex-col overflow-hidden lg:col-span-5">
         <header className="flex items-center justify-between gap-2 border-b border-light-outline-variant px-4 py-3.5 dark:border-dark-outline-variant">
           <div><h2 className="flex items-center gap-2 font-title text-title-md"><Inbox size={16} className="text-[#A16207] dark:text-[#FCD34D]" />Review queue</h2><p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{pending.length} open request{pending.length === 1 ? '' : 's'}</p></div>
           <span className="chip bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]">Oldest first</span>
@@ -134,7 +134,7 @@ export default function Approvals() {
         </div>
       </motion.article>
 
-      <motion.div {...fadeUp} transition={{ delay: .08 }} className="lg:col-span-7">
+      <motion.div {...fadeUp} transition={{ delay: .08 }} className="min-w-0 lg:col-span-7">
         {selected ? (
           <article className="card flex flex-col gap-4 p-card-pad">
             <header className="flex flex-wrap items-start justify-between gap-3">

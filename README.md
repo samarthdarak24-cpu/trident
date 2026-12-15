@@ -100,7 +100,9 @@ Copy `.env.example` to `.env` and set what you need. Key variables:
 | `ENCRYPTION_KEY` | Fernet key for connector credentials and OAuth tokens | production |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` / `GOOGLE_REDIRECT_URI` | Google OAuth for Gmail | for Gmail |
 | `GOOGLE_OAUTH_SCOPES` | Least-privilege Gmail scopes | no (defaults readonly+compose) |
-| `GITHUB_TOKEN` | Raises GitHub rate limit | no (public API works) |
+| `GITHUB_TOKEN` | Raises GitHub rate limit (server-side only; never sent to the frontend) | no (public API works) |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` / `OLLAMA_TIMEOUT_SECONDS` | Local Ollama provider (e.g. `OLLAMA_MODEL=qwen3.5:4b` after `ollama pull qwen3.5:4b`) | no (OpenRouter works) |
+| `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` | Free-only OpenRouter provider (`FREE_ONLY_MODE=true` default) | for OpenRouter |
 | `MCP_SERVER_COMMAND` / `MCP_ALLOWED_COMMANDS` | Trusted MCP server + exact command allowlist | for MCP |
 | `ENABLE_BROWSER` / `BROWSER_ALLOWED_DOMAINS` / `BROWSER_EXECUTABLE` | Safe Playwright browser adapter | optional |
 | `SMTP_HOST` / `SMTP_FROM` / `SMTP_USER` / `SMTP_PASSWORD` | Account recovery email delivery | production |
@@ -114,7 +116,7 @@ Secrets are never logged or returned to the browser. See [`docs/SECURITY.md`](do
 ## Tests
 
 ```powershell
-cd backend; python -m pytest -q        # 77 passed, 4 skipped (external GitHub rate limits / Google OAuth without credentials)
+cd backend; python -m pytest -q        # 89 passed, 1 skipped (Gmail OAuth without credentials)
 npm run build --prefix client          # production build
 ```
 

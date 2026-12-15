@@ -11,3 +11,4 @@ __pycache__/
 .env
 *.local
 .references/
+.workbuddy-ai/
