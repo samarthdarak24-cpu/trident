@@ -16,6 +16,7 @@ services:
   - type: web
     runtime: docker
     name: aiguard-api
+    plan: free
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     healthCheckPath: /api/v1/system/health
