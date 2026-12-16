@@ -1,12 +1,28 @@
 const B = (import.meta.env.VITE_API_URL || '') + '/api/v1';
+// Transient gateway failures (Render free-tier spin-up, proxy restarts) return a
+// non-JSON 502/503/504 before the API ever sees the request. Safe GETs retry
+// with backoff so a cold start does not surface as a page error.
+const TRANSIENT_STATUS = new Set([502, 503, 504]);
+const RETRY_DELAYS_MS = [3000, 6000, 12000, 20000];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function req(path, opt = {}) {
-  const r = await fetch(B + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opt, body: opt.body ? JSON.stringify(opt.body) : undefined });
-  const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; }
-  if (!r.ok) {
-    const e = new Error(j.error || `Request failed (${r.status})`);
-    e.status = r.status; e.data = j; throw e;
+  const idempotent = !opt.method || opt.method.toUpperCase() === 'GET' || opt.method.toUpperCase() === 'HEAD';
+  for (let attempt = 0; ; attempt += 1) {
+    let r;
+    try {
+      r = await fetch(B + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opt, body: opt.body ? JSON.stringify(opt.body) : undefined });
+    } catch (networkError) {
+      if (idempotent && attempt < RETRY_DELAYS_MS.length) { await sleep(RETRY_DELAYS_MS[attempt]); continue; }
+      throw networkError;
+    }
+    const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; }
+    if (!r.ok) {
+      if (idempotent && TRANSIENT_STATUS.has(r.status) && attempt < RETRY_DELAYS_MS.length) { await sleep(RETRY_DELAYS_MS[attempt]); continue; }
+      const e = new Error(j.error || `Request failed (${r.status})`);
+      e.status = r.status; e.data = j; throw e;
+    }
+    return j;
   }
-  return j;
 }
 export const api = {
   health: () => req('/system/health'),
