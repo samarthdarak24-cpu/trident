@@ -1,5 +1,14 @@
 # AIGuard — AI Agent Security and Governance Platform
 
+[![AIGuard — Hackathon Demonstration Video (click to watch)](docs/assets/aiguard-demo-thumbnail.jpg)](https://github.com/samarthdarak24-cpu/trident/releases/download/v1.0.0-hackathon-demo/1vid.-.MERGE.-.Videobolt.net.mp4)
+
+**AIGuard — Hackathon Demonstration Video** *(Click the preview above to watch / download the MP4)*
+Watch the complete working prototype, including real AI-agent execution, deterministic `ALLOW` / `DENY` / `REQUIRE_APPROVAL` gateway decisions, human approvals, and audit evidence.
+- **Watch / Download MP4:** https://github.com/samarthdarak24-cpu/trident/releases/download/v1.0.0-hackathon-demo/1vid.-.MERGE.-.Videobolt.net.mp4
+- **GitHub Release:** https://github.com/samarthdarak24-cpu/trident/releases/tag/v1.0.0-hackathon-demo
+
+---
+
 AIGuard turns natural-language tasks into **verified, policy-governed AI agent operations**. A live LLM (OpenRouter `openrouter/free` or local Ollama `qwen3.5:4b`) plans the task, while AIGuard's independent server-side Security Gateway enforces policies, human approvals, and tamper-evident audit logging before any protected tool executes.
 
 > **Live Prototype (Render):**
