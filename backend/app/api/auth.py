@@ -1,7 +1,7 @@
 """Authentication, session lifecycle and account self-service."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session as DbSession
@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.security import (
     ROLES, capabilities, clear_session_cookie, create_session, extract_session_token,
-    get_current_user, hash_password, needs_rehash, public_user, rotate_session,
+    get_current_user, hash_password, needs_rehash, public_user,
     set_session_cookie, token_hash, verify_password,
 )
 from app.core.utils import now
@@ -102,35 +102,15 @@ def logout_all(request: Request, response: Response, user: User = Depends(get_cu
 
 @router.post("/refresh")
 def refresh_session(request: Request, response: Response, db: DbSession = Depends(get_db)):
-    """Rotate the active session token and detect reuse of revoked tokens."""
+    """Extend the active session expiration (sliding session) without breaking concurrent tabs."""
     from app.models import Session as SessionModel
     token = extract_session_token(request)
     if not token:
         raise ApiError(401, "Not signed in")
     session = db.query(SessionModel).filter(SessionModel.token_hash == token_hash(token)).first()
-    if not session:
+    if not session or session.revoked_at:
         clear_session_cookie(response)
         raise ApiError(401, "Session invalid — sign in again.")
-    if session.revoked_at:
-        # Reuse of a rotated/revoked token revokes all active sessions for the user.
-        db.query(SessionModel).filter(
-            SessionModel.user_id == session.user_id,
-            SessionModel.revoked_at.is_(None),
-        ).update({SessionModel.revoked_at: now()}, synchronize_session=False)
-        user_row = db.get(User, session.user_id)
-        if user_row:
-            append_audit(
-                db,
-                event_type="auth.refresh_reuse_detected",
-                organization_id=user_row.organization_id,
-                actor_type="user",
-                actor_id=user_row.id,
-                decision="DENY",
-                reason_code="REFRESH_REUSE_DETECTED",
-            )
-        db.commit()
-        clear_session_cookie(response)
-        raise ApiError(401, "Session reuse detected — all sessions revoked. Sign in again.")
     expires = datetime.fromisoformat(session.expires_at.replace("Z", "+00:00"))
     if expires < datetime.now(timezone.utc):
         clear_session_cookie(response)
@@ -139,19 +119,12 @@ def refresh_session(request: Request, response: Response, db: DbSession = Depend
     if not user or not user.is_active:
         clear_session_cookie(response)
         raise ApiError(401, "Session invalid — account disabled or removed.")
-    new_token = rotate_session(db, session, user, request)
-    append_audit(
-        db,
-        event_type="auth.session_refreshed",
-        organization_id=user.organization_id,
-        actor_type="user",
-        actor_id=user.id,
-        decision="ALLOW",
-        reason_code="SESSION_REFRESHED",
-    )
+    session.expires_at = (datetime.now(timezone.utc) + timedelta(hours=settings.session_hours)).isoformat(
+        timespec="milliseconds"
+    ).replace("+00:00", "Z")
     db.commit()
-    set_session_cookie(response, new_token)
-    return {"user": public_user(user), "token": new_token}
+    set_session_cookie(response, token)
+    return {"user": public_user(user), "token": token}
 
 
 @router.get("/me")

@@ -79,12 +79,12 @@ def cleanup_expired_sessions(db: DbSession) -> int:
 
 
 def extract_session_token(request: Request) -> str:
-    token = request.cookies.get(settings.session_cookie)
-    if not token:
-        auth_header = request.headers.get("authorization") or ""
-        if auth_header.lower().startswith("bearer "):
-            token = auth_header[7:].strip()
-    return token or ""
+    auth_header = request.headers.get("authorization") or ""
+    if auth_header.lower().startswith("bearer "):
+        tok = auth_header[7:].strip()
+        if tok:
+            return tok
+    return request.cookies.get(settings.session_cookie) or ""
 
 
 def set_session_cookie(response: Response, token: str) -> None:

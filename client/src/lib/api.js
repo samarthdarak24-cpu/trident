@@ -6,8 +6,18 @@ const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const RETRY_DELAYS_MS = [3000, 6000, 12000, 20000];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TOKEN_KEY = 'ag_session_token';
-function getToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
-function setToken(t) { try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
+function getToken() { try { return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
+function setToken(t) {
+  try {
+    if (t) {
+      localStorage.setItem(TOKEN_KEY, t);
+      sessionStorage.setItem(TOKEN_KEY, t);
+    } else {
+      localStorage.removeItem(TOKEN_KEY);
+      sessionStorage.removeItem(TOKEN_KEY);
+    }
+  } catch { /* ignore */ }
+}
 let refreshInFlight = null;
 
 async function singleFlightRefresh() {

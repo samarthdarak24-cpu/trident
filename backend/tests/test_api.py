@@ -575,24 +575,19 @@ def test_session_refresh_rotation_reuse_detection_and_cleanup():
     with TestClient(app) as c:
         login = c.post(f"{API}/auth/demo-login", json={"role": "admin"})
         assert login.status_code == 200
-        old_token = login.json()["token"]
+        tok = login.json()["token"]
         assert "httponly" in (login.headers.get("set-cookie") or "").lower()
 
-        refreshed = c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {old_token}"})
+        # Refresh extends the active session cleanly without breaking concurrent tabs.
+        refreshed = c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {tok}"})
         assert refreshed.status_code == 200
-        new_token = refreshed.json()["token"]
-        assert new_token != old_token
+        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
 
-        # Clear TestClient cookie jar so Bearer header alone is tested.
+        # Logout revokes the session on the server; subsequent /auth/me and /auth/refresh return 401.
+        assert c.post(f"{API}/auth/logout", headers={"Authorization": f"Bearer {tok}"}).status_code == 200
         c.cookies.clear()
-        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
-        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
-
-        # Replaying a rotated token on /auth/refresh revokes all active sessions for the user.
-        reuse = c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {old_token}"})
-        assert reuse.status_code == 401
-        assert "reuse" in reuse.json()["error"].lower()
-        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {new_token}"}).status_code == 401
+        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+        assert c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
 
         # Expired sessions are rejected and cleaned up safely.
         login2 = c.post(f"{API}/auth/demo-login", json={"role": "analyst"})

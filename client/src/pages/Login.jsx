@@ -77,7 +77,7 @@ export default function Login() {
               <ArrowRight size={17} className="text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 transition shrink-0" />
             </button>))}
         </div>
-        <p className="text-body-sm text-light-on-surface-variant flex gap-1.5 items-center justify-center text-center"><ShieldCheck size={15} className="text-success shrink-0" /> HttpOnly session cookie · Argon2id-hashed demo password: <span className="font-mono">demo1234</span></p>
+        <p className="text-body-sm text-light-on-surface-variant flex gap-1.5 items-center justify-center text-center"><ShieldCheck size={15} className="text-success shrink-0" /> Persistent server-side session · Argon2id-hashed demo password: <span className="font-mono">demo1234</span></p>
         <Link to="/" className="text-center text-body-sm text-light-on-surface-variant hover:text-light-primary font-label">← Back to product site</Link>
       </motion.div>
     </main>
