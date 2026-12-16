@@ -61,13 +61,27 @@ function StepCard({ step, index }) {
         {open && (
           <div className="mt-2 grid gap-2">
             <div>
-              <p className="mb-1 flex items-center gap-1 font-label text-[10px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant"><Terminal size={11} />Exact arguments sent to the gateway</p>
-              <pre className="max-h-40 overflow-auto rounded-lg bg-light-surface-container-low p-2 font-mono text-[10.5px] leading-relaxed dark:bg-dark-surface-container-low">{JSON.stringify(step.arguments || {}, null, 2)}</pre>
+              <p className="mb-1 flex items-center gap-1 font-label text-[10px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant"><Terminal size={11} />Arguments sent to the gateway</p>
+              <div className="flex flex-wrap gap-1.5 rounded-lg bg-light-surface-container-low p-2 dark:bg-dark-surface-container-low">
+                {Object.entries(step.arguments || {}).length ? Object.entries(step.arguments || {}).map(([k, v]) => (
+                  <span key={k} className="chip text-[11px]"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+                )) : <span className="text-label-sm text-light-on-surface-variant">No arguments</span>}
+              </div>
             </div>
             {step.result && (
               <div>
-                <p className="mb-1 flex items-center gap-1 font-label text-[10px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant"><ShieldCheck size={11} />Adapter result (synthetic)</p>
-                <pre className="max-h-44 overflow-auto rounded-lg bg-light-surface-container-low p-2 font-mono text-[10.5px] leading-relaxed dark:bg-dark-surface-container-low">{JSON.stringify(step.result, null, 2)}</pre>
+                <p className="mb-1 flex items-center gap-1 font-label text-[10px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant"><ShieldCheck size={11} />Result (synthetic)</p>
+                <div className="rounded-lg bg-light-surface-container-low p-2.5 text-body-sm dark:bg-dark-surface-container-low">
+                  <div className="flex flex-wrap gap-1.5">
+                    {Object.entries(step.result).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 6).map(([k, v]) => (
+                      <span key={k} className="chip text-[11px]"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{String(v)}</span>
+                    ))}
+                  </div>
+                  <details className="mt-1.5">
+                    <summary className="cursor-pointer text-[11px] font-label text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant">View raw JSON</summary>
+                    <pre className="mt-1 max-h-44 overflow-auto rounded bg-light-surface-container p-2 font-mono text-[10.5px] leading-relaxed dark:bg-dark-surface-container">{JSON.stringify(step.result, null, 2)}</pre>
+                  </details>
+                </div>
               </div>
             )}
             {step.note && <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{step.note}</p>}

@@ -99,7 +99,7 @@ export default function Approvals() {
 
     {actionMsg && <Notice toneName={actionMsg.type} onClose={() => setActionMsg(null)}>{actionMsg.text}</Notice>}
     {result?.approval?.status === 'consumed' && <Notice toneName="success" onClose={() => setResult(null)}>
-      Execution result (synthetic): <span className="font-mono text-[11px]">{JSON.stringify(result.execution?.result)}</span>
+      Execution completed (synthetic): {Object.entries(result.execution?.result || {}).filter(([, v]) => typeof v !== 'object').map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join(' · ') || 'Done'}
     </Notice>}
 
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
@@ -154,7 +154,19 @@ export default function Approvals() {
 
             <div>
               <div className="mb-1.5 flex items-center justify-between"><p className="flex items-center gap-1.5 font-label text-label-md"><FileKey2 size={14} />Exact requested operation</p><span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><Wrench size={11} />synthetic</span></div>
-              <pre className="max-h-52 overflow-auto rounded-xl bg-light-surface-container-low p-3.5 font-mono text-[12px] leading-relaxed dark:bg-dark-surface-container-low">{JSON.stringify({ agent: selected.agent_name, tool: selected.tool_name, arguments: selected.arguments || {} }, null, 2)}</pre>
+              <div className="rounded-xl bg-light-surface-container-low p-3.5 text-body-sm dark:bg-dark-surface-container-low">
+                <div className="flex flex-wrap gap-2">
+                  <span className="chip"><b>Agent:</b>&nbsp;{selected.agent_name}</span>
+                  <span className="chip"><b>Tool:</b>&nbsp;{selected.tool_name}</span>
+                  {Object.entries(selected.arguments || {}).map(([k, v]) => (
+                    <span key={k} className="chip"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+                  ))}
+                </div>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-[11px] font-label text-light-on-surface-variant hover:text-light-primary dark:text-dark-on-surface-variant">View raw JSON</summary>
+                  <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg bg-light-surface-container p-2.5 font-mono text-[11.5px] leading-relaxed dark:bg-dark-surface-container">{JSON.stringify({ agent: selected.agent_name, tool: selected.tool_name, arguments: selected.arguments || {} }, null, 2)}</pre>
+                </details>
+              </div>
             </div>
 
             <div>
@@ -229,7 +241,11 @@ export default function Approvals() {
         </Notice>
         <div className="rounded-xl bg-light-surface-container-low p-3 dark:bg-dark-surface-container-low">
           <p className="text-label-sm uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Exact arguments</p>
-          <pre className="mt-1 max-h-32 overflow-auto font-mono text-[11.5px]">{JSON.stringify(review.approval.arguments || {}, null, 2)}</pre>
+          <div className="mt-1.5 flex flex-wrap gap-1.5">
+            {Object.entries(review.approval.arguments || {}).map(([k, v]) => (
+              <span key={k} className="chip text-[11px]"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+            ))}
+          </div>
           <p className="mt-2 break-all font-mono text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">hash: {review.approval.arguments_hash}</p>
         </div>
         <label className="flex flex-col gap-1.5"><span className="font-label text-label-md">Review reason <span className="text-light-error">*</span></span>

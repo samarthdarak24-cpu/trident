@@ -291,7 +291,14 @@ export default function Landing() {
               <span className="flex items-center justify-between"><span className="font-label text-label-lg">{s.label}</span>{scen.label===s.label && <span className="w-5 h-5 rounded-full bg-light-primary text-white flex items-center justify-center shrink-0"><Check size={12} /></span>}</span>
               <span className="block font-mono text-mono-sm text-light-on-surface-variant mt-1">{s.sub}</span>
             </button>))}
-          <p className="font-mono text-[12px] text-light-on-surface-variant bg-light-surface-container-low dark:bg-dark-surface-container-low rounded-lg px-3 py-2.5 truncate">{scen.agent} → {scen.tool}({JSON.stringify(scen.args)})</p>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-light-surface-container-low px-3 py-2.5 text-[12px] text-light-on-surface-variant dark:bg-dark-surface-container-low">
+            <span className="font-label text-light-on-surface dark:text-dark-on-surface">{scen.agent}</span>
+            <span>→</span>
+            <span className="font-mono">{scen.tool}</span>
+            {Object.entries(scen.args || {}).map(([k, v]) => (
+              <span key={k} className="chip text-[11px]"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{String(v)}</span>
+            ))}
+          </div>
           <button disabled={busy} onClick={()=>run()} className="mt-auto inline-flex justify-center items-center gap-2 px-5 py-3.5 rounded-full bg-charcoal dark:bg-dark-secondary text-white dark:text-dark-on-secondary font-label hover:opacity-90 active:scale-[.98] transition disabled:opacity-60">{busy ? 'Evaluating through gateway…' : <><Zap size={17} /> Run through gateway</>}</button>
           {err && <p className="text-light-error text-body-md">{err}</p>}
         </motion.article>
@@ -314,7 +321,10 @@ export default function Landing() {
                 {res.execution.invoked ? <CheckCircle2 size={20} className="text-emerald-400 shrink-0" /> : <Ban size={20} className="text-red-400 shrink-0" />}
                 <p className="text-body-md text-white/80">{res.execution.invoked ? 'Tool invoked exactly once, through the gateway.' : 'Tool was NOT invoked.'} {res.execution.note}</p>
               </div>
-              <pre className="font-mono text-[11.5px] leading-relaxed bg-black/40 border border-white/10 rounded-xl p-4 overflow-auto max-h-52 text-white/75">{JSON.stringify({ agent: res.request?.agent_name || scen.agent, tool: res.request?.tool_name || scen.tool, args: res.request?.arguments || scen.args, execution_invoked: res.execution.invoked, tool_invocations: res.toolInvocations }, null, 2)}</pre>
+              <details className="group">
+                <summary className="cursor-pointer text-[12px] font-label text-white/60 hover:text-white/90">View technical JSON</summary>
+                <pre className="mt-2 font-mono text-[11.5px] leading-relaxed bg-black/40 border border-white/10 rounded-xl p-4 overflow-auto max-h-52 text-white/75">{JSON.stringify({ agent: res.request?.agent_name || scen.agent, tool: res.request?.tool_name || scen.tool, args: res.request?.arguments || scen.args, execution_invoked: res.execution.invoked, tool_invocations: res.toolInvocations }, null, 2)}</pre>
+              </details>
               <Link to={consoleTo} className="relative font-label text-label-md text-brand-coral hover:text-[#FF9A76] inline-flex items-center gap-1.5 w-fit">Continue in the console — approve, audit, verify <ArrowRight size={15} /></Link>
             </motion.div>
           )}
