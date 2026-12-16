@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 from sqlalchemy.orm import Session as DbSession
 
 from app.audit import append_audit
@@ -14,11 +14,28 @@ from app.core.utils import now
 from app.database import get_db
 from app.governance import CORE_POLICY_IDS, evaluate_policy
 from app.models import Agent, Policy, PolicyVersion, User, uid
+from app.platform_security import org_id
 from app.schemas import ActivateIn, PolicyIn, PolicyPatch, PolicyTestIn, RollbackIn
 from app.serializers import policy_dict, policy_version_dict
 
 router = APIRouter(prefix="/policies", tags=["policies"])
 EFFECTS = ("ALLOW", "DENY", "REQUIRE_APPROVAL")
+POLICY_ADMIN_ROLES = ("admin", "company_admin", "platform_admin")
+
+
+def _get_visible_policy(db: DbSession, policy_id: str, user: User, *, write: bool = False) -> Policy:
+    policy = db.get(Policy, policy_id)
+    if not policy:
+        raise ApiError(404, "Policy not found")
+    caller_org = org_id(user)
+    is_core = policy.id in CORE_POLICY_IDS
+    if is_core:
+        if write and user.role not in ("admin", "platform_admin"):
+            raise ApiError(403, "Only platform/security administrators can modify core policies.")
+        return policy
+    if policy.organization_id != caller_org:
+        raise ApiError(404, "Policy not found")
+    return policy
 
 
 def _snapshot(db: DbSession, policy: Policy, by: str = "system") -> None:
@@ -55,17 +72,25 @@ def _version_history(db: DbSession, policy: Policy) -> list[dict]:
 
 
 @router.get("")
-def list_policies(_user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    return [policy_dict(p) for p in db.query(Policy).order_by(Policy.id).all()]
+def list_policies(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    caller_org = org_id(user)
+    rows = (
+        db.query(Policy)
+        .filter(or_(Policy.id.in_(CORE_POLICY_IDS), Policy.organization_id == caller_org))
+        .order_by(Policy.id)
+        .all()
+    )
+    return [policy_dict(p) for p in rows]
 
 
 @router.post("", status_code=201)
-def create_policy(body: PolicyIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
+def create_policy(body: PolicyIn, user: User = Depends(require_roles(*POLICY_ADMIN_ROLES)), db: DbSession = Depends(get_db)):
     name = body.name.strip()
     if not name:
         raise ApiError(400, "Policy name is required.")
+    caller_org = org_id(user)
     policy = Policy(
-        id=uid("pol-"), organization_id="org-1", name=name,
+        id=uid("pol-"), organization_id=caller_org, name=name,
         effect=body.effect if body.effect in EFFECTS else "DENY",
         reason_code=re.sub(r"[^A-Z0-9_]", "_", (body.reason_code or "CUSTOM_DRAFT").upper())[:60],
         rationale=body.rationale[:500], version=1, is_enabled=body.is_enabled is True,
@@ -77,25 +102,20 @@ def create_policy(body: PolicyIn, user: User = Depends(require_roles("admin")), 
     db.add(policy)
     db.flush()
     _snapshot(db, policy, user.display_name)
-    append_audit(db, event_type="policy.created", organization_id="org-1", actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_CREATED")
+    append_audit(db, event_type="policy.created", organization_id=caller_org, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_CREATED")
     db.commit()
     db.refresh(policy)
     return policy_dict(policy)
 
 
 @router.get("/{policy_id}")
-def get_policy(policy_id: str, _user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
-    return policy_dict(policy)
+def get_policy(policy_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    return policy_dict(_get_visible_policy(db, policy_id, user))
 
 
 @router.patch("/{policy_id}")
-def patch_policy(policy_id: str, body: PolicyPatch, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
+def patch_policy(policy_id: str, body: PolicyPatch, user: User = Depends(require_roles(*POLICY_ADMIN_ROLES)), db: DbSession = Depends(get_db)):
+    policy = _get_visible_policy(db, policy_id, user, write=True)
     next_values = {
         "name": body.name.strip() if body.name is not None else policy.name,
         "effect": body.effect if body.effect in EFFECTS else policy.effect,
@@ -113,17 +133,15 @@ def patch_policy(policy_id: str, body: PolicyPatch, user: User = Depends(require
         policy.version += 1
         policy.updated_at = now()
         policy.update_note = "Edited in console"
-        append_audit(db, event_type="policy.updated", organization_id="org-1", actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_UPDATED")
+        append_audit(db, event_type="policy.updated", organization_id=org_id(user), actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_UPDATED")
         db.commit()
     db.refresh(policy)
     return policy_dict(policy)
 
 
 @router.post("/{policy_id}/activate")
-def activate_policy(policy_id: str, body: ActivateIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
+def activate_policy(policy_id: str, body: ActivateIn, user: User = Depends(require_roles(*POLICY_ADMIN_ROLES)), db: DbSession = Depends(get_db)):
+    policy = _get_visible_policy(db, policy_id, user, write=True)
     enabled = body.is_enabled is not False
     if policy.is_enabled == enabled:
         return policy_dict(policy)
@@ -134,7 +152,7 @@ def activate_policy(policy_id: str, body: ActivateIn, user: User = Depends(requi
     policy.update_note = "Activated in console" if enabled else "Deactivated in console"
     append_audit(
         db, event_type="policy.activated" if enabled else "policy.deactivated",
-        organization_id="org-1", actor_type="user", actor_id=user.id, decision="ALLOW",
+        organization_id=org_id(user), actor_type="user", actor_id=user.id, decision="ALLOW",
         reason_code="POLICY_ACTIVATED" if enabled else "POLICY_DEACTIVATED",
     )
     db.commit()
@@ -143,21 +161,21 @@ def activate_policy(policy_id: str, body: ActivateIn, user: User = Depends(requi
 
 
 @router.get("/{policy_id}/versions")
-def policy_versions(policy_id: str, _user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
+def policy_versions(policy_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    policy = _get_visible_policy(db, policy_id, user)
     return {"policy_id": policy.id, "current_version": policy.version, "versions": _version_history(db, policy)}
 
 
 @router.post("/{policy_id}/test")
-def test_policy(policy_id: str, body: PolicyTestIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
-    agent = db.query(Agent).filter(Agent.name == body.agent).first() or db.get(Agent, body.agent)
-    decision = evaluate_policy(db, agent=agent, tool_name=body.tool, args=body.args)
-    append_audit(db, event_type="policy.tested", organization_id="org-1", actor_type="user", actor_id=user.id, decision=decision.decision, reason_code=decision.reason_code, policy_id=policy.id, policy_version=policy.version)
+def test_policy(policy_id: str, body: PolicyTestIn, user: User = Depends(require_roles(*POLICY_ADMIN_ROLES)), db: DbSession = Depends(get_db)):
+    policy = _get_visible_policy(db, policy_id, user)
+    caller_org = org_id(user)
+    agent = (
+        db.query(Agent).filter(Agent.organization_id == caller_org, Agent.name == body.agent).first()
+        or db.query(Agent).filter(Agent.organization_id == caller_org, Agent.id == body.agent).first()
+    )
+    decision = evaluate_policy(db, agent=agent, tool_name=body.tool, args=body.args, organization_id=caller_org)
+    append_audit(db, event_type="policy.tested", organization_id=caller_org, actor_type="user", actor_id=user.id, decision=decision.decision, reason_code=decision.reason_code, policy_id=policy.id, policy_version=policy.version)
     db.commit()
     core = policy.id in CORE_POLICY_IDS
     return {
@@ -169,10 +187,8 @@ def test_policy(policy_id: str, body: PolicyTestIn, user: User = Depends(require
 
 
 @router.post("/{policy_id}/rollback")
-def rollback_policy(policy_id: str, body: RollbackIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
-    policy = db.get(Policy, policy_id)
-    if not policy:
-        raise ApiError(404, "Policy not found")
+def rollback_policy(policy_id: str, body: RollbackIn, user: User = Depends(require_roles(*POLICY_ADMIN_ROLES)), db: DbSession = Depends(get_db)):
+    policy = _get_visible_policy(db, policy_id, user, write=True)
     target = db.query(PolicyVersion).filter(PolicyVersion.policy_id == policy.id, PolicyVersion.version == body.version).order_by(desc(PolicyVersion.at)).first()
     if not target:
         raise ApiError(404, "That policy version was not found.")
@@ -188,7 +204,7 @@ def rollback_policy(policy_id: str, body: RollbackIn, user: User = Depends(requi
     policy.version += 1
     policy.updated_at = now()
     policy.update_note = f"Rolled back to v{body.version}"
-    append_audit(db, event_type="policy.rolled_back", organization_id="org-1", actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_ROLLED_BACK")
+    append_audit(db, event_type="policy.rolled_back", organization_id=org_id(user), actor_type="user", actor_id=user.id, decision="ALLOW", reason_code="POLICY_ROLLED_BACK")
     db.commit()
     db.refresh(policy)
     return policy_dict(policy)
