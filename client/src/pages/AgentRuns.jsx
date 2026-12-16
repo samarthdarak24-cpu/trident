@@ -35,34 +35,96 @@ const EVENT_ICON = {
   VERIFICATION_RESULT: ShieldCheck, RUN_COMPLETED: CheckCircle2, RUN_FAILED: XCircle, RUN_CANCELLED: CircleSlash, NOTE: Zap,
 };
 
+function formatEventSummary(type, data) {
+  if (!data || typeof data !== 'object') return '';
+  if (data.message) return String(data.message);
+  if (data.note) return String(data.note);
+  if (type === 'VALIDATION_OK') return `Task validated (${data.length || 0} characters).`;
+  if (type === 'PLAN_CREATED' && Array.isArray(data.steps)) return `Created ${data.steps.length}-step execution plan.`;
+  if (type === 'STEP_STARTED') return data.action ? `Started: ${data.action}` : `Started step ${data.step || ''}`.trim();
+  if (type === 'TOOL_SELECTED' || type === 'TOOL_CALL') return `Selected tool: ${data.tool || data.tool_name || 'tool'}`;
+  if (type === 'TOOL_RESULT') return data.status ? `Tool finished (${data.status})` : 'Tool finished.';
+  if (type === 'APPROVAL_REQUIRED') return `Paused for human approval (${data.approval_id || 'pending'}).`;
+  if (type === 'APPROVAL_DECIDED') return `Approval ${data.decision || data.status || 'updated'}.`;
+  if (type === 'VERIFICATION_RESULT') return `Verification: ${data.status || data.verification_status || 'checked'}.`;
+  if (type === 'RUN_COMPLETED') return 'Task completed successfully.';
+  if (type === 'RUN_FAILED') return data.error ? `Failed: ${data.error}` : 'Run failed.';
+  const pairs = Object.entries(data).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v)).slice(0, 3);
+  return pairs.map(([k, v]) => `${k.replaceAll('_', ' ')}: ${v}`).join(' · ');
+}
+
 function EventRow({ event }) {
   const Icon = EVENT_ICON[event.type] || Zap;
-  return <div className="flex gap-3 py-2 border-b border-light-outline-variant/60 last:border-0 dark:border-dark-outline-variant/60">
+  const label = String(event.type || '').replaceAll('_', ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase());
+  const summary = formatEventSummary(event.type, event.data);
+  return <div className="flex gap-3 py-2.5 border-b border-light-outline-variant/60 last:border-0 dark:border-dark-outline-variant/60">
     <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-light-surface-container text-light-primary dark:bg-dark-surface-container"><Icon size={14} /></span>
     <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-label text-label-md">{String(event.type).replaceAll('_', ' ')}</span>
+        <span className="font-label text-label-md">{label}</span>
         <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">#{event.sequence}</span>
         <span className="text-label-sm text-light-on-surface-variant/70 dark:text-dark-on-surface-variant/70">{event.timestamp ? fmtDate(event.timestamp) : ''}</span>
       </div>
+      {summary && <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{summary}</p>}
       {event.data && Object.keys(event.data).length > 0 && (
-        <pre className="mt-1 max-h-24 overflow-auto rounded-lg bg-light-surface-container-low p-2 font-mono text-[11px] leading-snug text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">
-          {JSON.stringify(event.data, null, 1).slice(0, 600)}
-        </pre>
+        <details className="mt-1">
+          <summary className="cursor-pointer text-[11px] font-label text-light-on-surface-variant/80 hover:text-light-primary dark:text-dark-on-surface-variant/80">Technical details</summary>
+          <pre className="mt-1 max-h-28 overflow-auto rounded-lg bg-light-surface-container-low p-2 font-mono text-[11px] leading-snug text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">
+            {JSON.stringify(event.data, null, 2)}
+          </pre>
+        </details>
       )}
     </div>
   </div>;
 }
 
+function HumanResult({ result }) {
+  if (!result || typeof result !== 'object') return null;
+  const candidates = Array.isArray(result.candidates) ? result.candidates : Array.isArray(result.items) ? result.items : null;
+  const repoName = result.full_name || result.repo;
+  const entries = Object.entries(result).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) && String(v).length < 240);
+  return <div className="mt-2 space-y-2 rounded-xl bg-light-surface-container-low p-3 text-body-sm dark:bg-dark-surface-container-low">
+    {repoName && <div className="flex flex-wrap items-center gap-2">
+      <span className="font-label text-label-md">{repoName}</span>
+      {result.html_url && <a href={result.html_url} target="_blank" rel="noreferrer" className="text-label-sm text-light-primary hover:underline">Open on GitHub ↗</a>}
+    </div>}
+    {result.description && <p className="text-light-on-surface-variant dark:text-dark-on-surface-variant">{result.description}</p>}
+    {result.readme_excerpt && <p className="whitespace-pre-wrap text-light-on-surface-variant dark:text-dark-on-surface-variant">{String(result.readme_excerpt).slice(0, 320)}{String(result.readme_excerpt).length > 320 ? '…' : ''}</p>}
+    {candidates && candidates.length > 0 && <ul className="space-y-1.5">
+      {candidates.slice(0, 3).map((c, idx) => (
+        <li key={c.id || c.full_name || idx} className="rounded-lg border border-light-outline-variant/60 bg-light-surface-container-lowest p-2 dark:border-dark-outline-variant/60 dark:bg-dark-surface-container-lowest">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-label text-label-md">{c.full_name || c.name || `Result ${idx + 1}`}</span>
+            {c.html_url && <a href={c.html_url} target="_blank" rel="noreferrer" className="text-label-sm text-light-primary hover:underline">View ↗</a>}
+          </div>
+          {c.description && <p className="mt-0.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{c.description}</p>}
+        </li>
+      ))}
+    </ul>}
+    {!repoName && !candidates && entries.length > 0 && <div className="flex flex-wrap gap-2">
+      {entries.slice(0, 6).map(([k, v]) => <span key={k} className="chip text-[11px]"><b>{k.replaceAll('_', ' ')}:</b>&nbsp;{String(v)}</span>)}
+    </div>}
+    <details>
+      <summary className="cursor-pointer text-[11px] font-label text-light-on-surface-variant/80 hover:text-light-primary dark:text-dark-on-surface-variant/80">View raw JSON</summary>
+      <pre className="mt-1 max-h-36 overflow-auto rounded bg-light-surface-container p-2 font-mono text-[11px] dark:bg-dark-surface-container">{JSON.stringify(result, null, 2)}</pre>
+    </details>
+  </div>;
+}
+
 function RunDetail({ run, onDecided }) {
-  const { data: eventsData, reload: reloadEvents } = useLoad(() => api.runEvents(run.id), [run.id], 4000);
+  const isFinished = ['COMPLETED', 'FAILED', 'CANCELLED'].includes(run.state);
+  const { data: eventsData, reload: reloadEvents } = useLoad(() => api.runEvents(run.id), [run.id], isFinished ? 0 : 4000);
   const [evidence, setEvidence] = useState(null);
   const [stream, setStream] = useState({ connected: false, error: '', head: 0 });
   const [streamKey, setStreamKey] = useState(0);
   useEffect(() => { api.runEvidence(run.id).then(setEvidence).catch(() => {}); }, [run.id, run.state]);
 
-  // Live SSE stream for this run (real persisted events, reconnectable).
+  // Live SSE stream for active runs only (finished runs read persisted events cleanly).
   useEffect(() => {
+    if (isFinished) {
+      setStream({ connected: false, error: '', head: 0 });
+      return undefined;
+    }
     let es;
     try {
       es = new EventSource(api.runStreamUrl(run.id), { withCredentials: true });
@@ -86,7 +148,7 @@ function RunDetail({ run, onDecided }) {
     es.addEventListener('reconnect', () => reloadEvents());
     es.onerror = () => setStream((s) => ({ ...s, connected: false, error: s.error || 'Event stream disconnected.' }));
     return () => es.close();
-  }, [run.id, reloadEvents, streamKey]);
+  }, [run.id, isFinished, reloadEvents, streamKey]);
 
   const totals = run.token_usage?.totals || {};
   const finalResponse = run.token_usage?.final_response || {};
@@ -111,7 +173,15 @@ function RunDetail({ run, onDecided }) {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2"><span className="font-label text-label-md">{s.action}</span><span className="chip font-mono text-[10px]">{s.tool}</span><span className="chip text-[10px]">{s.risk} risk</span></div>
               <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{s.reason}</p>
-              <pre className="mt-1 max-w-full overflow-auto whitespace-pre-wrap break-all rounded bg-light-surface-container-low p-1.5 font-mono text-[11px] dark:bg-dark-surface-container-low">{JSON.stringify(s.arguments)}</pre>
+              {s.arguments && Object.keys(s.arguments).length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {Object.entries(s.arguments).map(([k, v]) => (
+                    <span key={k} className="chip bg-light-surface-container-low text-[11px] dark:bg-dark-surface-container-low">
+                      <b className="mr-1">{k.replaceAll('_', ' ')}:</b>{typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </li>)}
         </ol> : <p className="text-body-sm text-light-on-surface-variant">No structured plan was produced for this task.</p>}
@@ -129,7 +199,7 @@ function RunDetail({ run, onDecided }) {
                 <div className="flex flex-wrap items-center gap-2"><span className="font-label text-label-md font-mono text-[12px]">{s.tool}</span><StatusPill s={s.status} />{s.decision && <StatusPill s={s.decision} />}{s.reason_code && <span className="chip font-mono text-[10px]">{s.reason_code}</span>}</div>
                 {s.policy_reason && <p className="mt-1 text-label-sm"><b>Policy reason:</b> {s.policy_reason}</p>}
                 {s.approval_id && <p className="mt-1 text-label-sm"><Link className="text-light-primary hover:underline" to="/app/approvals">Approval {s.approval_id} →</Link></p>}
-                {s.result_summary && <p className="mt-1 truncate text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={s.result_summary}>{s.result_summary}</p>}
+                {s.result_summary && !result?.result && <p className="mt-1 truncate text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={s.result_summary}>{s.result_summary}</p>}
                 {receipt && <div className="mt-2 flex flex-wrap gap-2 text-label-sm">
                   <span className="chip">verify: <b className="ml-1">{receipt.verification_status}</b></span>
                   <span className="chip">provider: <b className="ml-1">{receipt.provider}</b></span>
@@ -137,7 +207,7 @@ function RunDetail({ run, onDecided }) {
                   <span className="chip font-mono text-[10px]">receipt {receipt.execution_id}</span>
                   {receipt.provider_reference && <a className="chip text-light-primary hover:underline" href={receipt.provider_reference.startsWith('http') ? receipt.provider_reference : '#'} target="_blank" rel="noreferrer">evidence ↗</a>}
                 </div>}
-                {result?.result && <pre className="mt-2 max-h-32 overflow-auto rounded bg-light-surface-container-low p-2 font-mono text-[11px] dark:bg-dark-surface-container-low">{JSON.stringify(result.result, null, 1).slice(0, 900)}</pre>}
+                {result?.result && <HumanResult result={result.result} />}
               </div>;
             })}
           </div>}
@@ -147,14 +217,14 @@ function RunDetail({ run, onDecided }) {
     <div className="flex flex-col gap-gutter-lg">
       <Panel icon={Radio} title="Live execution timeline" subtitle="Persisted events; reconnects with Last-Event-ID"
         actions={<span className="flex flex-wrap items-center gap-1">
-          <span className={`chip text-[10px] ${stream.connected ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
-            <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${stream.connected ? 'bg-emerald-500' : 'bg-red-500'}`} />
-            {stream.connected ? 'live' : 'offline'}
+          <span className={`chip text-[10px] ${isFinished ? 'text-[#15803D]' : stream.connected ? 'text-[#15803D]' : 'text-[#B91C1C]'}`}>
+            <span className={`mr-1 inline-block h-1.5 w-1.5 rounded-full ${isFinished || stream.connected ? 'bg-emerald-500' : 'bg-red-500'}`} />
+            {isFinished ? 'recorded' : stream.connected ? 'live' : 'offline'}
           </span>
-          <button onClick={() => setStreamKey((k) => k + 1)} className="chip"><RefreshCw size={12} /> Reconnect</button>
+          {!isFinished && <button onClick={() => setStreamKey((k) => k + 1)} className="chip"><RefreshCw size={12} /> Reconnect</button>}
           <button onClick={reloadEvents} className="chip"><Clock size={12} /> Replay</button>
         </span>}>
-        {stream.error && <p className="mb-2 flex items-center gap-1 text-label-sm text-[#B91C1C]"><CircleAlert size={12} /> Stream error: {stream.error} — use Reconnect.</p>}
+        {!isFinished && stream.error && <p className="mb-2 flex items-center gap-1 text-label-sm text-[#B91C1C]"><CircleAlert size={12} /> Stream error: {stream.error} — use Reconnect.</p>}
         {eventsData?.events?.length ? <div className="max-h-[520px] overflow-y-auto pr-1">{eventsData.events.map((e) => <EventRow key={e.eventId} event={e} />)}</div> : <Loading text="Waiting for events…" />}
       </Panel>
 
