@@ -87,6 +87,10 @@ def clear_session_cookie(response: Response) -> None:
 def _resolve_session_user(request: Request, db: DbSession) -> User:
     token = request.cookies.get(settings.session_cookie)
     if not token:
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+    if not token:
         raise ApiError(401, "Not signed in")
     session = db.query(Session).filter(Session.token_hash == token_hash(token)).first()
     if not session or session.revoked_at:

@@ -25,7 +25,7 @@ def _complete_login(db: DbSession, request: Request, response: Response, user: U
     append_audit(db, event_type=event_type, organization_id=user.organization_id, actor_type="user", actor_id=user.id, decision="ALLOW", reason_code=reason)
     db.commit()
     set_session_cookie(response, token)
-    return {"user": public_user(user)}
+    return {"user": public_user(user), "token": token}
 
 
 @router.post("/login")

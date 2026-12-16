@@ -5,22 +5,31 @@ const B = (import.meta.env.VITE_API_URL || '') + '/api/v1';
 const TRANSIENT_STATUS = new Set([502, 503, 504]);
 const RETRY_DELAYS_MS = [3000, 6000, 12000, 20000];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const TOKEN_KEY = 'ag_session_token';
+function getToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
+function setToken(t) { try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
+
 async function req(path, opt = {}) {
   const idempotent = !opt.method || opt.method.toUpperCase() === 'GET' || opt.method.toUpperCase() === 'HEAD';
   for (let attempt = 0; ; attempt += 1) {
     let r;
+    const tok = getToken();
+    const headers = { 'Content-Type': 'application/json', ...(tok ? { Authorization: `Bearer ${tok}` } : {}), ...(opt.headers || {}) };
     try {
-      r = await fetch(B + path, { credentials: 'include', headers: { 'Content-Type': 'application/json' }, ...opt, body: opt.body ? JSON.stringify(opt.body) : undefined });
+      r = await fetch(B + path, { credentials: 'include', ...opt, headers, body: opt.body ? JSON.stringify(opt.body) : undefined });
     } catch (networkError) {
       if (idempotent && attempt < RETRY_DELAYS_MS.length) { await sleep(RETRY_DELAYS_MS[attempt]); continue; }
       throw networkError;
     }
     const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; }
     if (!r.ok) {
+      if (r.status === 401 && path !== '/auth/login') setToken('');
       if (idempotent && TRANSIENT_STATUS.has(r.status) && attempt < RETRY_DELAYS_MS.length) { await sleep(RETRY_DELAYS_MS[attempt]); continue; }
       const e = new Error(j.error || `Request failed (${r.status})`);
       e.status = r.status; e.data = j; throw e;
     }
+    if (j?.token && (path === '/auth/login' || path === '/auth/demo-login' || path === '/auth/evaluator-login')) setToken(j.token);
+    if (path === '/auth/logout' || path === '/auth/logout-all') setToken('');
     return j;
   }
 }
