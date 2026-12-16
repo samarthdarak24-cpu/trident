@@ -16,7 +16,7 @@ const SCEN = [
   { label: 'Credit change', sub: 'update_credit_limit · FinanceBot', agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 } },
   { label: 'Unknown tool', sub: 'unknown_tool · SupportBot', agent: 'SupportBot', tool: 'unknown_tool', args: {} },
 ];
-const M = { initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-40px' }, transition: { duration: .6, ease: [0.22, 1, 0.36, 1] } };
+const M = { initial: { opacity: 0, y: 16 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, amount: 'some' }, transition: { duration: .45, ease: [0.22, 1, 0.36, 1] } };
 const NAV = [['Product', '#demo'], ['How it works', '/how-it-works'], ['Platform', '/platform'], ['FAQ', '/faq']];
 
 // Hero visual: AI Agent card -> Tool Call -> AIGuard shield core (Policy Engine above),
