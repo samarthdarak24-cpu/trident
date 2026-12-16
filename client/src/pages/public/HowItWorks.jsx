@@ -9,8 +9,8 @@ import PublicLayout, { PublicHero } from '../../components/PublicLayout';
 const M = { initial: { opacity: 0, y: 22 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-40px' }, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] } };
 const STEPS = [
   { n: '01', icon: Bot, title: 'An agent asks', text: 'A registered AI worker requests one protected tool with explicit arguments. Agents hold no direct tool credentials — the gateway is the only entrance.', tone: 'bg-gradient-to-br from-[#E55A31] to-[#9A3412]', chip: 'Identity · tool · arguments' },
-  { n: '02', icon: Scale, title: 'Deterministic policy decides', text: 'Identity, assignment, prohibition and approval rules are evaluated in a documented order. Malformed input or no matching rule fails closed. No model is in the decision path.', tone: 'bg-gradient-to-br from-[#0EA5C9] to-[#075985]', chip: 'ALLOW · DENY · REQUIRE_APPROVAL' },
-  { n: '03', icon: FileCheck2, title: 'The decision is proven', text: 'ALLOW executes exactly once. DENY never touches the tool. Approval pauses for a named human, binds to the argument hash, expires, and executes at most once. Every step is chained.', tone: 'bg-gradient-to-br from-[#8B5CF6] to-[#5B21B6]', chip: 'Hash chain · counter · export' },
+  { n: '02', icon: Scale, title: 'Deterministic policy decides', text: 'Identity, assignment, prohibition and approval rules are evaluated in a documented order. Malformed input or no matching rule fails closed. No model is in the decision path.', tone: 'bg-gradient-to-br from-[#14B8A6] to-[#0F766E]', chip: 'ALLOW · DENY · REQUIRE_APPROVAL' },
+  { n: '03', icon: FileCheck2, title: 'The decision is proven', text: 'ALLOW executes exactly once. DENY never touches the tool. Approval pauses for a named human, binds to the argument hash, expires, and executes at most once. Every step is chained.', tone: 'bg-gradient-to-br from-[#F2B441] to-[#9A5B10]', chip: 'Hash chain · counter · export' },
 ];
 const PRECEDENCE = [
   ['1', 'Invalid identity, disabled agent, unknown or disabled tool, malformed arguments', 'DENY', 'red'],
@@ -70,7 +70,7 @@ export default function HowItWorks() {
 
     <section className="mx-auto w-full max-w-[1280px] px-5 py-16 lg:px-8">
       <motion.div {...M} className="max-w-2xl">
-        <span className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><ShieldCheck size={13} />Three outcomes</span>
+        <span className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><ShieldCheck size={13} />Three outcomes</span>
         <h2 className="mt-4 font-display text-[30px] font-semibold leading-[36px] tracking-[-.8px]">What happens next is never ambiguous.</h2>
       </motion.div>
       <div className="mt-8 grid gap-4 md:grid-cols-3">

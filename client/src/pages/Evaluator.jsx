@@ -34,7 +34,7 @@ export default function Evaluator() {
   const stateTone = (s) => s === 'COMPLETED' ? 'text-[#15803D]' : s === 'FAILED' ? 'text-light-error' : s === 'WAITING_FOR_APPROVAL' ? 'text-[#A16207]' : 'text-light-primary';
 
   return <Page>
-    <PageHeader icon={FlaskConical} title="Evaluator workspace" toneName="violet"
+    <PageHeader icon={FlaskConical} title="Evaluator workspace" toneName="copper"
       subtitle="An isolated tenant. Run guided scenarios or your own tasks and inspect the real plan, tool calls, approvals and verification evidence."
       chips={[<span className="chip" key="iso">Isolated tenant</span>, <span className="chip" key="r">Real runtime</span>]}
       actions={<button onClick={reset} className="chip inline-flex items-center gap-1"><RotateCcw size={13} /> Reset workspace</button>} />

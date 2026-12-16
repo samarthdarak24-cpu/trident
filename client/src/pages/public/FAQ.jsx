@@ -23,7 +23,7 @@ const GROUPS = [
   },
   {
     key: 'security', label: 'Security model', icon: ShieldCheck,
-    tone: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+    tone: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
     items: [
       ['What stops an agent from bypassing AIGuard?', 'Deployment design: agents hold no direct tool credentials. Protected tools accept calls only from the gateway, so every action crosses the policy boundary. AIGuard protects what routes through it. A tool that is directly reachable another way is outside that boundary, and we say so openly.'],
       ['Does an LLM make allow / deny decisions?', 'No. Core decisions are deterministic rules evaluated server-side in a documented precedence, fail-closed. A model may propose an action; it never authorises one. The console shows the matched policy and reason code for every decision.'],
@@ -46,7 +46,7 @@ const GROUPS = [
   },
   {
     key: 'audit', label: 'Audit & evidence', icon: Fingerprint,
-    tone: 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+    tone: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
     items: [
       ['What does the audit hash chain prove?', 'Tamper evidence: editing, removing or reordering any event breaks verification. It does not claim absolute immutability against an attacker who rewrites the entire store and rebuilds every hash. Production systems anchor the chain head in an external append-only store.'],
       ['What can I export?', 'Admins and Analysts can export a JSON bundle containing the summary, chain verification and full event list, plus a CSV with one row per audit event. Exports are themselves recorded as audit events. Approvers can read the report but cannot export.'],
@@ -106,7 +106,7 @@ export default function FAQ() {
       <div className="grid gap-3 sm:grid-cols-3">
         {[
           ['Deterministic decisions', 'No model in the allow / deny path.', ShieldCheck, 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'],
-          ['Bounded proof', '12 lab scenarios with expected vs observed.', FlaskConical, 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
+          ['Bounded proof', '12 lab scenarios with expected vs observed.', FlaskConical, 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
           ['Honest gaps', 'No certifications, SLAs or invented customers.', AlertTriangle, 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#3B2A0A] dark:text-[#FCD34D]'],
         ].map(([t, d, Icon, tone], i) => (
           <motion.div key={t} {...M} transition={{ ...M.transition, delay: i * 0.06 }} className="flex items-start gap-3 rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest p-4 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest">

@@ -86,7 +86,7 @@ export default function Reports() {
   const deniedMax = useMemo(() => Math.max(1, ...(data?.topDeniedTools || []).map((t) => t.denied || t.calls)), [data]);
   const approvalRows = data ? [
     ['pending', 'Pending', '#A16207'], ['consumed', 'Approved & executed', '#15803D'],
-    ['rejected', 'Rejected', '#DC2626'], ['expired', 'Expired', '#6B7280'], ['invalidated', 'Invalidated', '#6D28D9'],
+    ['rejected', 'Rejected', '#DC2626'], ['expired', 'Expired', '#6B7280'], ['invalidated', 'Invalidated', '#9A5B10'],
   ].filter(([k]) => data.approvals?.[k] != null) : [];
 
   if (loading && !data) return <Page><Loading text="Building the evidence report…" /></Page>;
@@ -94,10 +94,10 @@ export default function Reports() {
   if (!data) return <Page><Empty icon={FileBarChart} title="No report available" sub="The server returned no summary payload." /></Page>;
 
   return (<Page>
-    <PageHeader icon={FileBarChart} title="Reports & Evidence" toneName="blue"
+    <PageHeader icon={FileBarChart} title="Reports & Evidence" toneName="teal"
       subtitle="A scoped summary of what the gateway actually recorded: decisions, blocked tools, approval throughput and measured latency. Export the underlying evidence when you need to prove it."
       chips={[
-        <span key="gen" className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><CalendarDays size={12} />generated {fmtDate(data.generated_at)}</span>,
+        <span key="gen" className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><CalendarDays size={12} />generated {fmtDate(data.generated_at)}</span>,
         <span key="chain" className={`chip ${data.verification?.ok ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' : 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]'}`}><Fingerprint size={12} />chain {data.verification?.ok ? 'valid' : 'broken'}</span>,
       ]}
       actions={<>
@@ -130,7 +130,7 @@ export default function Reports() {
 
       <motion.section {...fadeUp} transition={{ delay: 0.07 }} className="card p-5 lg:col-span-7">
         <header className="mb-4 flex items-start justify-between gap-2">
-          <div><h2 className="flex items-center gap-2 font-title text-title-md"><Users size={16} className="text-[#006385] dark:text-[#77D1FF]" />Calls by agent</h2><p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Stacked by outcome. Longer bars mean more requests, not more risk.</p></div>
+          <div><h2 className="flex items-center gap-2 font-title text-title-md"><Users size={16} className="text-[#0F766E] dark:text-[#77D1FF]" />Calls by agent</h2><p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Stacked by outcome. Longer bars mean more requests, not more risk.</p></div>
           <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">{data.byAgent.length} agents</span>
         </header>
         <div className="flex flex-col gap-3">

@@ -18,7 +18,7 @@ const LIVE_TONE = {
   degraded: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   idle: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
 };
-const LIVE_DOT = { live: 'bg-emerald-500', connecting: 'bg-amber-500 animate-pulse', reconnecting: 'bg-amber-500 animate-pulse', degraded: 'bg-red-500', idle: 'bg-slate-400' };
+const LIVE_DOT = { live: 'bg-emerald-500', connecting: 'bg-amber-500 animate-pulse', reconnecting: 'bg-amber-500 animate-pulse', degraded: 'bg-red-500', idle: 'bg-zinc-400' };
 
 function LiveBadge() {
   const { status, head, lastEvent, ready } = useLiveEvents();

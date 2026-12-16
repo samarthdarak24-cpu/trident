@@ -6,7 +6,7 @@ import { Page, PageHeader, Panel, Notice, Loading, ErrorBox, useLoad } from '../
 const TONE = {
   connected: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
   connected_tested: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
-  available: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  available: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
   disconnected: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container',
   error: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   configured: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
@@ -31,7 +31,7 @@ export default function ConnectorCentre() {
   const mcpApprove = async (toolName) => { setErr(null); try { await api.mcpApprove(toolName, { risk: 'medium', permission: 'read_public_data', approved: true, enabled: true }); setResult({ provider: 'mcp', ok: true, detail: `Approved MCP tool ${toolName} for governed execution.` }); connectors.reload(); registry.reload(); } catch (e) { setErr(e); } };
 
   return <Page>
-    <PageHeader icon={Plug} title="Integration centre" toneName="blue"
+    <PageHeader icon={Plug} title="Integration centre" toneName="teal"
       subtitle="Connect business services. Connection status reflects configuration and live tests only — nothing is presented as connected without evidence."
       chips={[<span className="chip" key="enc">Encrypted credentials</span>, <span className="chip" key="scope">Tenant-scoped</span>]} />
     {err && <ErrorBox e={err} />}

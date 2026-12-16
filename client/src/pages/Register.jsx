@@ -27,7 +27,7 @@ export default function Register() {
 
   return <div className="min-h-screen grid lg:grid-cols-2">
     <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-charcoal text-white p-10">
-      <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(640px 420px at 85% -5%, rgba(229,90,49,.5), transparent 62%), radial-gradient(480px 360px at 0% 105%, rgba(0,99,133,.45), transparent 60%)' }} />
+      <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(640px 420px at 85% -5%, rgba(229,90,49,.5), transparent 62%), radial-gradient(480px 360px at 0% 105%, rgba(45,212,191,.2), transparent 60%)' }} />
       <div className="relative flex flex-col gap-14">
         <Link to="/" className="[&_span]:text-white"><Logo /></Link>
         <div><h1 className="font-display text-[44px] leading-[48px] tracking-[-1.4px] font-semibold">Your workspace.<br /><span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-coral to-[#FF9A76]">Your agents.</span> Your rules.</h1>

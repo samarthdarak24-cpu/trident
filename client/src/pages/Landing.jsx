@@ -26,31 +26,31 @@ function HeroArt() {
   return (
     <svg viewBox="0 0 800 600" className="block w-full aspect-[4/3] rounded-2xl border border-white/12 shadow-2xl shadow-black/50" role="img" aria-label="AI agent sends a tool call to the AIGuard security gateway shield; policy engine decides Allow, Require Approval, or Deny" style={F}>
       <defs>
-        <linearGradient id="hBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#14181D" /><stop offset=".6" stopColor="#10151A" /><stop offset="1" stopColor="#0B242E" /></linearGradient>
-        <linearGradient id="shieldStroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#2DD4BF" /><stop offset=".45" stopColor="#0EA5C9" /><stop offset="1" stopColor="#E55A31" /></linearGradient>
-        <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#0EA5C9" stopOpacity=".20" /><stop offset="1" stopColor="#E55A31" stopOpacity=".16" /></linearGradient>
+        <linearGradient id="hBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#14181D" /><stop offset=".6" stopColor="#10151A" /><stop offset="1" stopColor="#10201D" /></linearGradient>
+        <linearGradient id="shieldStroke" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#2DD4BF" /><stop offset=".45" stopColor="#14B8A6" /><stop offset="1" stopColor="#E55A31" /></linearGradient>
+        <linearGradient id="shieldFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#14B8A6" stopOpacity=".20" /><stop offset="1" stopColor="#E55A31" stopOpacity=".16" /></linearGradient>
         <radialGradient id="podGlow" cx="50%" cy="50%" r="50%"><stop offset="0" stopColor="#2DD4BF" stopOpacity=".38" /><stop offset="1" stopColor="#2DD4BF" stopOpacity="0" /></radialGradient>
         <pattern id="hDots" width="30" height="30" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.8" fill="#FFFFFF" fillOpacity=".05" /></pattern>
       </defs>
       <rect width="800" height="600" fill="url(#hBg)" />
       <rect width="800" height="600" fill="url(#hDots)" />
-      <g stroke="#0EA5C9" strokeOpacity=".18" fill="none" strokeWidth="1.5"><path d="M560 30 H760 M640 30 V90 M700 90 H760 M560 60 H660" /><circle cx="700" cy="90" r="4" fill="#0EA5C9" stroke="none" opacity=".6" /></g>
+      <g stroke="#14B8A6" strokeOpacity=".18" fill="none" strokeWidth="1.5"><path d="M560 30 H760 M640 30 V90 M700 90 H760 M560 60 H660" /><circle cx="700" cy="90" r="4" fill="#14B8A6" stroke="none" opacity=".6" /></g>
       <ellipse cx="400" cy="472" rx="230" ry="86" fill="url(#podGlow)" />
 
       {/* AI Agent card */}
       <g>
-        <rect x="34" y="182" width="148" height="238" rx="16" fill="#0E2230" fillOpacity=".85" stroke="#0EA5C9" strokeWidth="2.5" />
+        <rect x="34" y="182" width="148" height="238" rx="16" fill="#241A14" fillOpacity=".85" stroke="#14B8A6" strokeWidth="2.5" />
         <text x="108" y="216" textAnchor="middle" fontSize="19" fontWeight="600" fill="#FFFFFF">AI Agent</text>
-        <line x1="108" y1="232" x2="108" y2="252" stroke="#5B7A8C" strokeWidth="4" strokeLinecap="round" />
+        <line x1="108" y1="232" x2="108" y2="252" stroke="#A67C5A" strokeWidth="4" strokeLinecap="round" />
         <circle cx="108" cy="226" r="6" fill="#E55A31" />
-        <rect x="72" y="252" width="72" height="58" rx="14" fill="#1B2A35" stroke="#33505F" strokeWidth="2.5" />
+        <rect x="72" y="252" width="72" height="58" rx="14" fill="#2A221B" stroke="#6B4B34" strokeWidth="2.5" />
         <circle cx="92" cy="278" r="5.5" fill="#2DD4BF" /><circle cx="124" cy="278" r="5.5" fill="#2DD4BF" />
         <path d="M94 294 Q108 305 122 294" stroke="#2DD4BF" strokeWidth="3.5" strokeLinecap="round" fill="none" />
-        <rect x="62" y="266" width="11" height="28" rx="5.5" fill="#223845" stroke="#33505F" strokeWidth="2" />
-        <rect x="143" y="266" width="11" height="28" rx="5.5" fill="#223845" stroke="#33505F" strokeWidth="2" />
-        <path d="M88 310 V348 M128 310 V348" stroke="#33505F" strokeWidth="5" strokeLinecap="round" />
-        <rect x="76" y="346" width="26" height="9" rx="4.5" fill="#223845" /><rect x="114" y="346" width="26" height="9" rx="4.5" fill="#223845" />
-        <path d="M98 322 L108 338 L118 322 Z" fill="#0EA5C9" opacity=".5" />
+        <rect x="62" y="266" width="11" height="28" rx="5.5" fill="#35291F" stroke="#6B4B34" strokeWidth="2" />
+        <rect x="143" y="266" width="11" height="28" rx="5.5" fill="#35291F" stroke="#6B4B34" strokeWidth="2" />
+        <path d="M88 310 V348 M128 310 V348" stroke="#6B4B34" strokeWidth="5" strokeLinecap="round" />
+        <rect x="76" y="346" width="26" height="9" rx="4.5" fill="#35291F" /><rect x="114" y="346" width="26" height="9" rx="4.5" fill="#35291F" />
+        <path d="M98 322 L108 338 L118 322 Z" fill="#14B8A6" opacity=".5" />
       </g>
 
       {/* Tool call arrow + pill */}
@@ -73,8 +73,8 @@ function HeroArt() {
 
       {/* podium + orbital rings */}
       <g fill="none">
-        <ellipse cx="404" cy="478" rx="212" ry="34" fill="#0D2B33" fillOpacity=".8" stroke="#0EA5C9" strokeOpacity=".5" strokeWidth="2" />
-        <ellipse cx="404" cy="478" rx="152" ry="24" fill="#0A1E26" stroke="#2DD4BF" strokeOpacity=".55" strokeWidth="2" />
+        <ellipse cx="404" cy="478" rx="212" ry="34" fill="#10201D" fillOpacity=".8" stroke="#14B8A6" strokeOpacity=".5" strokeWidth="2" />
+        <ellipse cx="404" cy="478" rx="152" ry="24" fill="#12211D" stroke="#2DD4BF" strokeOpacity=".55" strokeWidth="2" />
         <ellipse cx="404" cy="478" rx="94" ry="15" fill="#1E1410" stroke="#E55A31" strokeOpacity=".7" strokeWidth="2" />
         <ellipse cx="404" cy="352" rx="176" ry="38" stroke="#2DD4BF" strokeOpacity=".45" strokeWidth="2" strokeDasharray="5 8"><animate attributeName="stroke-dashoffset" from="0" to="-52" dur="5s" repeatCount="indefinite" /></ellipse>
         <ellipse cx="404" cy="368" rx="148" ry="30" stroke="#E55A31" strokeOpacity=".4" strokeWidth="2" strokeDasharray="3 9"><animate attributeName="stroke-dashoffset" from="0" to="48" dur="6s" repeatCount="indefinite" /></ellipse>
@@ -170,10 +170,10 @@ export default function Landing() {
   <div className="min-h-screen bg-light-surface dark:bg-dark-surface">
     {/* ───────── DARK HERO ───────── */}
     <div className="relative overflow-hidden bg-charcoal text-white rounded-b-[2.5rem]">
-      <div aria-hidden className="absolute inset-0 opacity-[.55]" style={{ background: 'radial-gradient(720px 420px at 78% -10%, rgba(229,90,49,.5), transparent 62%), radial-gradient(560px 380px at 8% 110%, rgba(0,99,133,.4), transparent 60%)' }} />
+      <div aria-hidden className="absolute inset-0 opacity-[.55]" style={{ background: 'radial-gradient(720px 420px at 78% -10%, rgba(229,90,49,.5), transparent 62%), radial-gradient(560px 380px at 8% 110%, rgba(45,212,191,.22), transparent 60%)' }} />
       <div aria-hidden className="drift-a absolute -top-24 right-[12%] w-80 h-80 rounded-full bg-brand-coral/25 blur-3xl" />
-      <div aria-hidden className="drift-b absolute top-[42%] -left-24 w-72 h-72 rounded-full bg-[#0EA5C9]/20 blur-3xl" />
-      <div aria-hidden className="drift-a absolute bottom-[6%] right-[30%] w-56 h-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
+      <div aria-hidden className="drift-b absolute top-[42%] -left-24 w-72 h-72 rounded-full bg-[#14B8A6]/20 blur-3xl" />
+      <div aria-hidden className="drift-a absolute bottom-[6%] right-[30%] w-56 h-56 rounded-full bg-[#D97706]/20 blur-3xl" />
       <div aria-hidden className="absolute inset-0 opacity-[.13]" style={{ backgroundImage: 'linear-gradient(rgba(255,255,255,.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.6) 1px, transparent 1px)', backgroundSize: '72px 72px', maskImage: 'radial-gradient(ellipse 90% 60% at 50% 0%, black, transparent)' }} />
       <div className="relative px-5 sm:px-8 xl:px-14">
         <header className="flex items-center justify-between py-5">
@@ -196,7 +196,7 @@ export default function Landing() {
                 <section className="grid md:grid-cols-12 gap-10 md:gap-6 items-center pt-8 md:pt-12 pb-12">
           <motion.div initial={{opacity:0,y:18}} animate={{opacity:1,y:0}} transition={{duration:.6,ease:[0.22,1,0.36,1]}} className="md:col-span-5 flex flex-col items-start gap-6 text-left">
             <span className="chip bg-white/[.08] border border-white/12 text-white/85 !py-1.5 !px-3.5"><ShieldCheck size={14} className="text-brand-coral" /> Security gateway for AI agents</span>
-            <h1 className="font-display text-[42px] leading-[46px] sm:text-[56px] sm:leading-[60px] tracking-[-1.6px] font-semibold text-balance">
+            <h1 className="font-display text-[42px] leading-[46px] sm:text-[56px] sm:leading-[60px] tracking-[-1.6px] font-semibold text-balance drop-shadow-[0_8px_30px_rgba(229,87,47,.25)]">
               Every AI action,<br />checked <span className="text-transparent bg-clip-text bg-gradient-to-r from-brand-coral to-[#FF9A76]">before it runs.</span>
             </h1>
             <p className="text-white/65 text-lg leading-relaxed max-w-md text-pretty">
@@ -213,14 +213,14 @@ export default function Landing() {
             </div>
             <div className="flex items-center gap-3 border-t border-white/10 pt-5 w-full">
               <span className="flex -space-x-2">
-                {[['SR','from-[#E55A31] to-[#9A3412]'],['NK','from-[#0EA5C9] to-[#075985]'],['AH','from-[#8B5CF6] to-[#5B21B6]'],['MT','from-[#15803D] to-[#14532D]']].map(([ini,g])=>(
+                {[['SR','from-[#E55A31] to-[#9A3412]'],['NK','from-[#14B8A6] to-[#0F766E]'],['AH','from-[#F2B441] to-[#A9541C]'],['MT','from-[#15803D] to-[#14532D]']].map(([ini,g])=>(
                   <span key={ini} className={`w-9 h-9 rounded-full bg-gradient-to-br ${g} border-2 border-charcoal flex items-center justify-center font-label text-[10px] text-white`}>{ini}</span>))}
               </span>
               <p className="text-[13px] text-white/55 leading-snug">Built for security, GRC<br />and platform teams</p>
             </div>
           </motion.div>
           <motion.div initial={{opacity:0,y:28}} animate={{opacity:1,y:0}} transition={{delay:.18,duration:.75,ease:[0.22,1,0.36,1]}} className="md:col-span-7 relative">
-            <div aria-hidden className="absolute -inset-5 rounded-[2rem] bg-gradient-to-br from-brand-coral/30 via-transparent to-[#0EA5C9]/25 blur-2xl" />
+            <div aria-hidden className="absolute -inset-5 rounded-[2rem] bg-gradient-to-br from-brand-coral/30 via-transparent to-[#14B8A6]/25 blur-2xl" />
             <motion.div animate={{ y: [0,-7,0] }} transition={{ repeat: Infinity, duration: 6, ease: 'easeInOut' }} className="relative"><HeroArt /></motion.div>
           </motion.div>
         </section>
@@ -250,7 +250,7 @@ export default function Landing() {
       <div className="grid md:grid-cols-3 gap-5 mt-10">
         {[[Bot,'Excessive agency','An agent holds broad tool access “just in case” — and uses it when manipulated content tells it to.'],[KeyRound,'Direct tool credentials','If the agent can call tools directly, no UI filter matters. The credential itself must sit behind the gateway.'],[Eye,'No evidence trail','When something goes wrong, teams need the exact decision, rule and arguments — not a chat transcript guess.']].map(([Icon,t,d],i)=>(
           <motion.article key={t} {...M} transition={{delay:i*.08,duration:.55}} className="group rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant p-6 hover:-translate-y-1 hover:shadow-xl hover:shadow-light-primary/5 transition duration-300">
-            <span className={`w-11 h-11 rounded-xl flex items-center justify-center group-hover:scale-110 group-hover:-rotate-6 transition ${['bg-red-50 dark:bg-red-950/40 text-light-error','bg-amber-50 dark:bg-amber-950/40 text-[#D97706]','bg-violet-50 dark:bg-violet-950/40 text-[#7C3AED]'][i % 3]}`}><Icon size={20} /></span>
+            <span className={`w-11 h-11 rounded-xl flex items-center justify-center group-hover:scale-110 group-hover:-rotate-6 transition ${['bg-red-50 dark:bg-red-950/40 text-light-error','bg-amber-50 dark:bg-amber-950/40 text-[#D97706]','bg-amber-50 dark:bg-[#3A2A0C] text-[#A9541C] dark:text-[#FCD34D]'][i % 3]}`}><Icon size={20} /></span>
             <h3 className="font-title text-title-lg mt-4">{t}</h3><p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-2">{d}</p>
           </motion.article>))}
       </div>
@@ -268,7 +268,7 @@ export default function Landing() {
           <div aria-hidden className="hidden md:block absolute top-7 left-[18%] right-[18%] border-t-2 border-dashed border-light-outline-variant dark:border-dark-outline-variant" />
           {[[Search,'01 · Inspect','Authenticate the agent identity, validate the argument schema, resolve assigned tools, sensitivity and context.','Identity · schema · scope'],[Scale,'02 · Enforce','Deterministic policy returns ALLOW, DENY or REQUIRE_APPROVAL in documented precedence — fail-closed.','No LLM decides. Ever.'],[FileCheck2,'03 · Prove','Write the decision to a SHA-256 hash chain. Approvals bind to exact arguments, expire, and execute once.','Verify · export · replay-proof']].map(([Icon,t,d,tag],i)=>(
             <motion.article key={t} {...M} transition={{delay:i*.1,duration:.55}} className="relative flex flex-col items-center text-center px-4">
-              <span className={`relative z-10 w-14 h-14 rounded-2xl text-white flex items-center justify-center shadow-lg ${['bg-gradient-to-br from-[#E55A31] to-[#9A3412]','bg-gradient-to-br from-[#0EA5C9] to-[#075985]','bg-gradient-to-br from-[#8B5CF6] to-[#5B21B6]'][i % 3]}`}><Icon size={24} /></span>
+              <span className={`relative z-10 w-14 h-14 rounded-2xl text-white flex items-center justify-center shadow-lg ${['bg-gradient-to-br from-[#E55A31] to-[#9A3412]','bg-gradient-to-br from-[#14B8A6] to-[#0F766E]','bg-gradient-to-br from-[#F2B441] to-[#A9541C]'][i % 3]}`}><Icon size={24} /></span>
               <h3 className="font-title text-title-lg mt-5">{t}</h3><p className="text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant mt-2 max-w-sm">{d}</p>
               <span className="chip bg-light-surface-container dark:bg-dark-surface-container text-light-on-surface-variant mt-4 font-mono !text-[11px]">{tag}</span>
             </motion.article>))}
@@ -339,7 +339,7 @@ export default function Landing() {
             </ol>
           </motion.article>
           <motion.article {...M} transition={{delay:.08}} className="rounded-2xl bg-charcoal text-white p-6 flex flex-col hover:shadow-xl transition">
-            <UserCheck className="text-[#0EA5C9]" size={24} /><h3 className="font-title text-title-lg mt-3">Human approvals, bound tight</h3>
+            <UserCheck className="text-[#14B8A6]" size={24} /><h3 className="font-title text-title-lg mt-3">Human approvals, bound tight</h3>
             <p className="text-body-md text-white/60 mt-2">Approval = SHA-256 of the exact arguments. Expires in 15 minutes. Consumed once. Replay returns 409 — proven in our test suite.</p>
             <p className="font-mono text-[11px] text-white/40 mt-auto pt-6 break-all">sha256(canonical_args) = 9f2c…a41b ✓ binding verified</p>
           </motion.article>

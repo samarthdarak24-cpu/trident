@@ -139,7 +139,7 @@ export default function Settings() {
     <div className="grid items-start gap-4 lg:grid-cols-12">
       <motion.section {...fadeUp} transition={{ delay: 0.1 }} className="card flex flex-col gap-4 p-5 lg:col-span-5">
         <div>
-          <h2 className="flex items-center gap-2 font-title text-title-md"><Palette size={16} className="text-[#6D28D9] dark:text-[#C4B5FD]" />Appearance</h2>
+          <h2 className="flex items-center gap-2 font-title text-title-md"><Palette size={16} className="text-[#9A5B10] dark:text-[#FCD34D]" />Appearance</h2>
           <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">The choice is stored in this browser only. It never affects permissions or server state.</p>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -160,7 +160,7 @@ export default function Settings() {
         <div className="flex flex-wrap gap-2">
           <span className="chip bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]">#C4421B coral</span>
           <span className="chip bg-charcoal text-white">#18181B charcoal</span>
-          <span className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]">#006385 tertiary</span>
+          <span className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]">#0F766E tertiary</span>
           <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">off-white surface</span>
         </div>
         <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Bell size={12} className="mr-1 inline" />In-app notifications are live for pending approvals. Email/SMS delivery is not implemented.</p>
@@ -168,7 +168,7 @@ export default function Settings() {
 
       <motion.section {...fadeUp} transition={{ delay: 0.13 }} className="card flex flex-col gap-4 p-5 lg:col-span-7">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div><h2 className="flex items-center gap-2 font-title text-title-md"><Server size={16} className="text-[#006385] dark:text-[#77D1FF]" />Live system health</h2><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Actual checks from the running backend — no invented uptime.</p></div>
+          <div><h2 className="flex items-center gap-2 font-title text-title-md"><Server size={16} className="text-[#0F766E] dark:text-[#77D1FF]" />Live system health</h2><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Actual checks from the running backend — no invented uptime.</p></div>
           <button onClick={reload} className="inline-flex items-center gap-1 rounded-full border border-light-outline-variant px-3 py-1.5 text-label-sm font-label transition hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant"><RefreshCw size={13} />Re-check</button>
         </div>
         {loading && !data && <Loading text="Checking the backend…" />}
@@ -183,7 +183,7 @@ export default function Settings() {
           <div className="grid gap-2 sm:grid-cols-2">
             {Object.entries(data.health.checks || {}).map(([k, v]) => (
               <div key={k} className="flex items-center gap-2 rounded-lg border border-light-outline-variant px-3 py-2 dark:border-dark-outline-variant">
-                <span className={`h-2 w-2 rounded-full ${v === 'healthy' || v === 'ready' ? 'bg-emerald-500' : v === 'synthetic' ? 'bg-violet-500' : 'bg-amber-500'}`} />
+                <span className={`h-2 w-2 rounded-full ${v === 'healthy' || v === 'ready' ? 'bg-emerald-500' : v === 'synthetic' ? 'bg-gold' : 'bg-amber-500'}`} />
                 <span className="font-label text-label-md capitalize">{k.replaceAll('_', ' ')}</span>
                 <span className="ml-auto font-mono text-[10px] uppercase text-light-on-surface-variant dark:text-dark-on-surface-variant">{v}</span>
               </div>

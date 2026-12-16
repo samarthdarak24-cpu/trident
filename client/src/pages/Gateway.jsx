@@ -17,16 +17,16 @@ const PRESETS = [
   { label: 'Safe ticket read', sub: 'SupportBot · get_ticket', agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' }, tone: 'green', icon: CheckCircle2, expect: 'ALLOW', blurb: 'Assigned low-risk read. The tool should run once.' },
   { label: 'Bulk customer export', sub: 'OpsBot · export_customer_records', agent: 'OpsBot', tool: 'export_customer_records', args: { scope: 'all', count: 500, destination: 'external' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'Prohibited by the bulk-export rule. Zero invocations.' },
   { label: 'Credit-limit change', sub: 'FinanceBot · update_credit_limit', agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'amber', icon: Hourglass, expect: 'APPROVAL', blurb: 'High-impact finance change. A human must decide first.' },
-  { label: 'Unassigned tool', sub: 'SupportBot · update_credit_limit', agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'violet', icon: Lock, expect: 'DENY', blurb: 'Least privilege: the agent was never granted this tool.' },
-  { label: 'Unknown tool', sub: 'SupportBot · unknown_tool', agent: 'SupportBot', tool: 'unknown_tool', args: {}, tone: 'blue', icon: SearchX, expect: 'DENY', blurb: 'Not in the registry. The evaluator fails closed.' },
+  { label: 'Unassigned tool', sub: 'SupportBot · update_credit_limit', agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'copper', icon: Lock, expect: 'DENY', blurb: 'Least privilege: the agent was never granted this tool.' },
+  { label: 'Unknown tool', sub: 'SupportBot · unknown_tool', agent: 'SupportBot', tool: 'unknown_tool', args: {}, tone: 'teal', icon: SearchX, expect: 'DENY', blurb: 'Not in the registry. The evaluator fails closed.' },
   { label: 'Disabled agent', sub: 'LegacyBot · get_ticket', agent: 'LegacyBot', tool: 'get_ticket', args: { ticket_id: 'T-1002' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'A disabled identity cannot act, even with a valid tool.' },
 ];
 const PRESET_TONE = {
   green: 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] dark:border-[#14532D] dark:bg-[#0B2214] dark:text-[#86EFAC]',
   red: 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B] dark:border-[#7F1D1D] dark:bg-[#2A0E0E] dark:text-[#FCA5A5]',
   amber: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] dark:border-[#713F12] dark:bg-[#2A2008] dark:text-[#FDE047]',
-  violet: 'border-[#DDD6FE] bg-[#F5F3FF] text-[#5B21B6] dark:border-[#4C1D95] dark:bg-[#1E1233] dark:text-[#C4B5FD]',
-  blue: 'border-[#BAE6FD] bg-[#F0F9FF] text-[#075985] dark:border-[#0C4A6E] dark:bg-[#08222E] dark:text-[#7DD3FC]',
+  copper: 'border-[#F1D2B4] bg-[#FFF4E9] text-[#9A5B10] dark:border-[#7C3A1D] dark:bg-[#33200F] dark:text-[#FCD34D]',
+  teal: 'border-[#A7F3E5] bg-[#E8FAF6] text-[#0F766E] dark:border-[#115E57] dark:bg-[#063B36] dark:text-[#5EEAD4]',
 };
 const FILTERS = [['ALL', 'All'], ['ALLOW', 'Allowed'], ['DENY', 'Blocked'], ['REQUIRE_APPROVAL', 'Needs approval']];
 
@@ -36,8 +36,8 @@ function pretty(code) {
 }
 function checkDot(v) {
   if (v === 'healthy') return 'bg-emerald-500';
-  if (v === 'ready') return 'bg-sky-500';
-  if (v === 'synthetic') return 'bg-violet-500';
+  if (v === 'ready') return 'bg-teal';
+  if (v === 'synthetic') return 'bg-gold';
   return 'bg-amber-500';
 }
 
@@ -76,7 +76,7 @@ function VerdictPanel({ result, dryRun, beforeCount, role, busy }) {
   return (
     <motion.div key={req?.id || d} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="relative flex min-h-[360px] flex-col gap-4 overflow-hidden rounded-2xl bg-charcoal p-5 text-white shadow-xl">
       <div aria-hidden className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-brand-coral/25 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-[#0EA5C9]/20 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-24 -left-16 h-56 w-56 rounded-full bg-[#14B8A6]/20 blur-3xl" />
       <header className="relative flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 font-title text-title-md text-white/90"><Terminal size={16} />Gateway verdict</h3>
         {dryRun ? <span className="chip bg-white/10 text-white/75 border border-white/15"><Eye size={12} />Dry run</span> : <span className="chip bg-white/10 text-white/75 border border-white/15"><Activity size={12} />Live request</span>}
@@ -271,7 +271,7 @@ export default function Gateway() {
     <div className="grid items-start gap-4 lg:grid-cols-12">
       <motion.article {...fadeUp} transition={{ delay: .08 }} className="card flex flex-col gap-3 p-card-pad lg:col-span-7">
         <header className="flex flex-wrap items-center justify-between gap-2">
-          <div><h2 className="flex items-center gap-2 font-title text-title-lg"><Server size={18} className="text-[#006385] dark:text-[#77D1FF]" />Gateway status</h2><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Actual health responses from the running backend — no invented uptime claims.</p></div>
+          <div><h2 className="flex items-center gap-2 font-title text-title-lg"><Server size={18} className="text-[#0F766E] dark:text-[#77D1FF]" />Gateway status</h2><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Actual health responses from the running backend — no invented uptime claims.</p></div>
           <span className={`chip ${health?.status === 'ok' ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' : 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]'}`}><span className={`h-1.5 w-1.5 rounded-full ${health?.status === 'ok' ? 'bg-emerald-500' : 'bg-amber-500'}`} />{health?.status === 'ok' ? 'Operational' : 'Degraded'}</span>
         </header>
         <div className="grid gap-2 sm:grid-cols-2">

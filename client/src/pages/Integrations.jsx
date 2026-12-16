@@ -21,7 +21,7 @@ const STATUS_TONE = {
   unavailable: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   invalid: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   'not-installed': 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
-  configured: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  configured: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
 };
 
 const SENSITIVITY = {
@@ -83,7 +83,7 @@ export default function Integrations() {
   const external = data.external_integrations || { count: 0, items: [] };
 
   return (<Page>
-    <PageHeader icon={Plug} toneName="violet" title="Integrations"
+    <PageHeader icon={Plug} toneName="copper" title="Integrations"
       subtitle="What is actually installed, configured and enforcing in this deployment. Presence checks and live counters only — secret values never leave the server."
       chips={[
         <span key="frameworks" className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><Bot size={12} />{data.frameworks?.length || 0} agent integrations</span>,
@@ -130,7 +130,7 @@ export default function Integrations() {
           return (
             <motion.article key={item.id} {...fadeUp} transition={{ delay: i * 0.03 }} className="card flex flex-col gap-2.5 p-4">
               <header className="flex items-start justify-between gap-2">
-                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${TONE_CHIP[i % 2 ? 'blue' : 'green']}`}><Icon size={17} /></span>
+                <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${TONE_CHIP[i % 2 ? 'teal' : 'green']}`}><Icon size={17} /></span>
                 <StatusPill status={item.status} />
               </header>
               <div>
@@ -156,12 +156,12 @@ export default function Integrations() {
             <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{data.live_events?.detail}</p>
           </div>
           <div className="rounded-xl border border-light-outline-variant p-3 dark:border-dark-outline-variant">
-            <div className="flex items-center justify-between gap-2"><p className="flex items-center gap-1.5 font-label text-label-md"><ScrollText size={14} className="text-[#6D28D9]" />Audit chain</p><StatusPill status={data.audit?.status} /></div>
+            <div className="flex items-center justify-between gap-2"><p className="flex items-center gap-1.5 font-label text-label-md"><ScrollText size={14} className="text-[#9A5B10]" />Audit chain</p><StatusPill status={data.audit?.status} /></div>
             <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{data.audit?.checked ?? 0} events checked · {data.audit?.anchors ?? 0} signed anchors</p>
             <p className="mt-1 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{data.audit?.detail}</p>
           </div>
           <div className="rounded-xl border border-light-outline-variant p-3 dark:border-dark-outline-variant">
-            <div className="flex items-center justify-between gap-2"><p className="flex items-center gap-1.5 font-label text-label-md"><Database size={14} className="text-[#006385]" />Database</p><StatusPill status={data.database?.status} /></div>
+            <div className="flex items-center justify-between gap-2"><p className="flex items-center gap-1.5 font-label text-label-md"><Database size={14} className="text-[#0F766E]" />Database</p><StatusPill status={data.database?.status} /></div>
             <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{data.database?.engine} · {data.database?.agents} agents · {data.database?.tools} tools · {data.database?.policies} policies</p>
             <p className="mt-1 text-[10.5px] text-light-on-surface-variant dark:text-dark-on-surface-variant">SQLite locally; the SQLAlchemy layer supports PostgreSQL through DATABASE_URL.</p>
           </div>
@@ -210,7 +210,7 @@ export default function Integrations() {
         </div>
       ) : (
         <div className="flex flex-col items-start gap-3 rounded-xl border border-dashed border-light-outline-variant p-5 dark:border-dark-outline-variant sm:flex-row sm:items-center">
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]"><Server size={20} /></span>
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]"><Server size={20} /></span>
           <div className="min-w-0 flex-1">
             <p className="font-label text-label-lg">No external side effects are connected</p>
             <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{external.note}</p>

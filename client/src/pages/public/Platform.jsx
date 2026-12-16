@@ -10,16 +10,16 @@ import PublicLayout, { PublicHero } from '../../components/PublicLayout';
 const M = { initial: { opacity: 0, y: 22 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-40px' }, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] } };
 const COMPONENTS = [
   ['Gateway API', Server, 'One entrance for every protected tool call. Authenticates the agent, validates shape, calls the evaluator and owns execution.', 'Express · /gateway/execute', 'coral'],
-  ['Policy evaluator', Scale, 'Deterministic precedence with fail-closed defaults. Core rules are live-toggleable; the decision never depends on an LLM.', 'Pure function · no LLM', 'blue'],
-  ['Agent registry', Bot, 'Registered identities with explicit tool grants and an active/disabled state the gateway checks on every request.', 'Least privilege', 'violet'],
+  ['Policy evaluator', Scale, 'Deterministic precedence with fail-closed defaults. Core rules are live-toggleable; the decision never depends on an LLM.', 'Pure function · no LLM', 'teal'],
+  ['Agent registry', Bot, 'Registered identities with explicit tool grants and an active/disabled state the gateway checks on every request.', 'Least privilege', 'copper'],
   ['Tool registry', Wrench, 'Protected handlers with sensitivity, required arguments and an invocation counter that proves enforcement.', 'Synthetic adapters', 'green'],
   ['Approval centre', Hourglass, 'Human control for sensitive actions. Argument-bound, 15-minute expiry, single-use, re-evaluated before execution.', 'Single-use', 'amber'],
-  ['Audit chain', Fingerprint, 'Append-only SHA-256 chain over decisions, executions, approvals and configuration changes. Verify and export.', 'Tamper-evident', 'violet'],
+  ['Audit chain', Fingerprint, 'Append-only SHA-256 chain over decisions, executions, approvals and configuration changes. Verify and export.', 'Tamper-evident', 'copper'],
 ];
 const TONE = {
   coral: 'bg-gradient-to-br from-[#F1754C] to-[#B93713] text-white',
-  blue: 'bg-gradient-to-br from-[#38BDF8] to-[#075985] text-white',
-  violet: 'bg-gradient-to-br from-[#A78BFA] to-[#5B21B6] text-white',
+  teal: 'bg-gradient-to-br from-[#5EEAD4] to-[#0F766E] text-[#04211E]',
+  copper: 'bg-gradient-to-br from-[#F2B441] to-[#A9541C] text-[#2A1206]',
   green: 'bg-gradient-to-br from-[#4ADE80] to-[#15803D] text-white',
   amber: 'bg-gradient-to-br from-[#FBBF24] to-[#B45309] text-white',
 };
@@ -35,7 +35,7 @@ export default function Platform() {
 
     <section className="mx-auto w-full max-w-[1280px] px-5 py-16 lg:px-8">
       <motion.div {...M} className="mx-auto max-w-2xl text-center">
-        <span className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><GitBranch size={13} />Architecture</span>
+        <span className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><GitBranch size={13} />Architecture</span>
         <h2 className="mt-4 font-display text-[30px] font-semibold leading-[36px] tracking-[-.8px]">The request has exactly one road.</h2>
         <p className="mt-3 text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Agents do not hold tool credentials. They ask the gateway; the gateway decides; the tool executes only after an ALLOW or a consumed approval.</p>
       </motion.div>
@@ -43,7 +43,7 @@ export default function Platform() {
       <motion.div {...M} className="mt-10 overflow-hidden rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest p-5 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest sm:p-7">
         <div className="grid items-stretch gap-3 lg:grid-cols-5">
           <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[#BAE6FD] bg-[#F0F9FF] p-4 text-center dark:border-[#0C4A6E] dark:bg-[#08222E]">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Bot size={21} /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Bot size={21} /></span>
             <p className="font-label text-label-lg">AI agents</p>
             <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">SupportBot · FinanceBot · OpsBot</p>
           </div>
@@ -57,7 +57,7 @@ export default function Platform() {
           </div>
           <div className="flex items-center justify-center"><ArrowRight size={18} className="rotate-90 text-light-on-surface-variant lg:rotate-0 dark:text-dark-on-surface-variant" /></div>
           <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-[#DDD6FE] bg-[#F5F3FF] p-4 text-center dark:border-[#4C1D95] dark:bg-[#1E1233]">
-            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]"><Wrench size={21} /></span>
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]"><Wrench size={21} /></span>
             <p className="font-label text-label-lg">Protected tools</p>
             <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Synthetic handlers · counters</p>
           </div>
@@ -92,7 +92,7 @@ export default function Platform() {
     <section className="mx-auto w-full max-w-[1280px] px-5 py-16 lg:px-8">
       <div className="grid gap-8 lg:grid-cols-12">
         <motion.div {...M} className="lg:col-span-5">
-          <span className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Code2 size={13} />API shape</span>
+          <span className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Code2 size={13} />API shape</span>
           <h2 className="mt-4 font-display text-[30px] font-semibold leading-[36px] tracking-[-.8px]">Simple enough to read in a review.</h2>
           <p className="mt-3 text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Agents send an identity, a tool name and explicit arguments. The response contains the decision, the matching policy, whether the tool ran, and — when approval is required — the pending approval.</p>
           <ul className="mt-4 flex flex-col gap-2">

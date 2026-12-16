@@ -17,13 +17,13 @@ const CATEGORY_TONE = {
   'Allowed path': 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
   'Permission boundary': 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
   'Data protection': 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
-  'Input validation': 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'Input validation': 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
   'Human control': 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
-  Identity: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  Identity: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
   Registry: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
   'Destructive action': 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   'Approval integrity': 'bg-[#FEF3C7] text-[#92400E] dark:bg-[#3B2A0A] dark:text-[#FCD34D]',
-  'Audit integrity': 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  'Audit integrity': 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
 };
 const EXPECTED_STYLE = {
   ALLOW: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
@@ -31,7 +31,7 @@ const EXPECTED_STYLE = {
   REQUIRE_APPROVAL: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
   REPLAY_REJECTED: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
   APPROVAL_EXPIRED: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
-  TAMPER_DETECTED: 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  TAMPER_DETECTED: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
 };
 const expectedStyle = (v) => EXPECTED_STYLE[v] || 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
 const pretty = (v) => String(v || '—').replaceAll('_', ' ');
@@ -138,10 +138,10 @@ export default function Tests() {
   };
 
   return (<Page>
-    <PageHeader icon={FlaskConical} title="Security Test Lab" toneName="blue"
+    <PageHeader icon={FlaskConical} title="Security Test Lab" toneName="teal"
       subtitle="Run bounded, repeatable scenarios through the real gateway. Each result shows expected vs observed, the policy that decided, and whether the protected tool counter moved."
       chips={[
-        <span key="real" className="chip bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><ShieldCheck size={12} />Real backend path</span>,
+        <span key="real" className="chip bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><ShieldCheck size={12} />Real backend path</span>,
         <span key="bounded" className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">{stats.scenarios} bounded scenarios</span>,
         <span key="persist" className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><FileCheck2 size={12} />persisted history</span>,
       ]}
@@ -158,9 +158,9 @@ export default function Tests() {
     {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-      <StatCard icon={FlaskConical} label="Scenarios" value={stats.scenarios} sub={`${stats.categories} risk categories`} meta="Deterministic" toneName="blue" spark={[2, 4, 7, stats.scenarios]} />
+      <StatCard icon={FlaskConical} label="Scenarios" value={stats.scenarios} sub={`${stats.categories} risk categories`} meta="Deterministic" toneName="teal" spark={[2, 4, 7, stats.scenarios]} />
       <StatCard icon={CheckCircle2} label="Pass rate" value={stats.lastRate ?? 0} suffix="%" sub={lastRun ? 'Latest run in this session' : history[0] ? 'Most recent persisted run' : 'No run yet'} meta={stats.lastRate === 100 ? 'All pass' : 'Run to verify'} toneName="green" spark={[70, 82, 92, stats.lastRate ?? 0]} />
-      <StatCard icon={History} label="Persisted runs" value={stats.runs} sub="Newest 30 kept on the server" meta="Audited" toneName="violet" spark={[1, 2, 3, stats.runs]} />
+      <StatCard icon={History} label="Persisted runs" value={stats.runs} sub="Newest 30 kept on the server" meta="Audited" toneName="copper" spark={[1, 2, 3, stats.runs]} />
       <StatCard icon={ShieldCheck} label="Known limits" value={2} sub="Synthetic handlers · no dual-control approval" meta="Honest scope" toneName="amber" />
     </div>
 
@@ -193,7 +193,7 @@ export default function Tests() {
         {[
           ['DENY means zero execution', 'Blocked scenarios assert that the protected tool invocation counter did not move — the strongest observable proof in this demo.', 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]', Ban],
           ['Approvals are single-use', 'Replay and expiry scenarios exercise the real approval endpoint. A consumed approval returns 409; an expired one returns 410.', 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]', Hourglass],
-          ['The audit chain detects edits', 'A cloned chain is edited in memory and verified. The persisted log is untouched; the check proves tamper evidence.', 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]', Fingerprint],
+          ['The audit chain detects edits', 'A cloned chain is edited in memory and verified. The persisted log is untouched; the check proves tamper evidence.', 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]', Fingerprint],
         ].map(([title, desc, tone, Icon]) => (
           <div key={title} className="flex items-start gap-3 rounded-xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container-low">
             <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon size={16} /></span>

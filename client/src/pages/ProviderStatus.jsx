@@ -6,7 +6,7 @@ import { Page, PageHeader, Panel, Notice, Loading, Empty, ErrorBox, useLoad } fr
 const STATUS_META = {
   connected_tested: ['Connected and tested', 'text-[#15803D]', 'bg-[#DCFCE7] dark:bg-[#0D2A19]', CheckCircle2],
   configured_untested: ['Configured, not tested', 'text-[#A16207]', 'bg-[#FEF9C3] dark:bg-[#33270A]', Clock3],
-  disconnected: ['Disconnected', 'text-slate-500', 'bg-light-surface-container dark:bg-dark-surface-container', CloudOff],
+  disconnected: ['Disconnected', 'text-zinc-500', 'bg-light-surface-container dark:bg-dark-surface-container', CloudOff],
   authentication_failure: ['Authentication failure', 'text-[#B91C1C]', 'bg-[#FEE2E2] dark:bg-[#3A1010]', CircleAlert],
   rate_limit: ['Rate limit', 'text-[#A16207]', 'bg-[#FEF9C3] dark:bg-[#33270A]', Clock3],
   service_unavailable: ['Service unavailable', 'text-[#B91C1C]', 'bg-[#FEE2E2] dark:bg-[#3A1010]', CircleAlert],

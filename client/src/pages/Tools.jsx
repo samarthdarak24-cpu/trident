@@ -14,7 +14,7 @@ import {
 
 const SENS = {
   low: ['bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]', 'Low'],
-  medium: ['bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]', 'Medium'],
+  medium: ['bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]', 'Medium'],
   high: ['bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]', 'High'],
   critical: ['bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]', 'Critical'],
 };
@@ -73,7 +73,7 @@ export default function Tools() {
   if (err) return <Page><ErrorBox e={err} /></Page>;
 
   return (<Page>
-    <PageHeader icon={Wrench} title="Protected Tools" toneName="violet"
+    <PageHeader icon={Wrench} title="Protected Tools" toneName="copper"
       subtitle="The synthetic tools agents can request. They are callable only through the gateway, and their invocation counters are the proof of enforcement."
       chips={[
         <span key="enabled" className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]">{stats.enabled} enabled</span>,
@@ -88,7 +88,7 @@ export default function Tools() {
     {msg && !editing && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-      <StatCard icon={Wrench} label="Protected tools" value={stats.total} sub="Registered server-side handlers" meta="Registry" toneName="violet" spark={[1, 2, 3, stats.total]} />
+      <StatCard icon={Wrench} label="Protected tools" value={stats.total} sub="Registered server-side handlers" meta="Registry" toneName="copper" spark={[1, 2, 3, stats.total]} />
       <StatCard icon={CheckCircle2} label="Enabled" value={stats.enabled} sub="Callable through the gateway" meta={`${stats.total ? Math.round(stats.enabled / stats.total * 100) : 0}%`} toneName="green" spark={[1, 2, stats.enabled]} />
       <StatCard icon={ShieldCheck} label="High / critical" value={stats.sensitive} sub="Extra review and denial rules" meta="Sensitivity" toneName="amber" spark={[1, 1, 2, stats.sensitive]} />
       <StatCard icon={Activity} label="Total invocations" value={stats.invocations} sub={`${stats.denied} requests blocked before any call`} meta="Measured" toneName="coral" spark={[1, 2, 2, 3, 4]} />
@@ -101,8 +101,8 @@ export default function Tools() {
       </div>
       <div className="grid gap-3 p-4 md:grid-cols-3">
         {[
-          ['A tool has one entrance', 'The protected handler is called only by the gateway after an ALLOW. Denied and pending requests never reach it.', 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]'],
-          ['Arguments are checked', 'Required fields and basic types are validated before policy matching. Malformed input fails closed.', 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
+          ['A tool has one entrance', 'The protected handler is called only by the gateway after an ALLOW. Denied and pending requests never reach it.', 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]'],
+          ['Arguments are checked', 'Required fields and basic types are validated before policy matching. Malformed input fails closed.', 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
           ['Counters prove it', 'Each real invocation increments the server counter. Automated tests assert a DENY leaves it unchanged.', 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'],
         ].map(([title, desc, tone]) => <div key={title} className="flex items-start gap-3 rounded-xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container-low"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><Zap size={16} /></span><div><p className="font-label text-label-lg">{title}</p><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{desc}</p></div></div>)}
       </div>
@@ -123,7 +123,7 @@ export default function Tools() {
         return (
           <motion.article key={t.id} {...fadeUp} transition={{ delay: i * .04 }} className={`card card-shine group relative flex flex-col gap-3 overflow-hidden p-4 transition hover:-translate-y-0.5 hover:border-light-primary/30 ${enabled ? '' : 'opacity-75'}`}>
             <div className="flex items-start gap-3">
-              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${enabled ? 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]' : 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant'}`}><Wrench size={20} /></span>
+              <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${enabled ? 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' : 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant'}`}><Wrench size={20} /></span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2"><h3 className="truncate font-mono text-[13px] font-semibold">{t.name}</h3><span className={`chip shrink-0 ${sensCls}`}>{sensLabel}</span></div>
                 <p className="mt-0.5 line-clamp-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.description}</p>
@@ -143,7 +143,7 @@ export default function Tools() {
 
             <div className="rounded-xl bg-light-surface-container-low p-3 dark:bg-dark-surface-container-low">
               <div className="flex items-center justify-between"><p className="flex items-center gap-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Activity size={12} />Invocations</p><p className="font-display text-lg tabular-nums">{t.invocations || 0}</p></div>
-              <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-light-surface-container dark:bg-dark-surface-container"><motion.span initial={{ width: 0 }} animate={{ width: `${((t.invocations || 0) / max) * 100}%` }} transition={{ duration: .7 }} className="block h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#C4B5FD]" /></span>
+              <span className="mt-1.5 block h-2 overflow-hidden rounded-full bg-light-surface-container dark:bg-dark-surface-container"><motion.span initial={{ width: 0 }} animate={{ width: `${((t.invocations || 0) / max) * 100}%` }} transition={{ duration: .7 }} className="block h-full rounded-full bg-gradient-to-r from-[#D97706] to-[#FCD34D]" /></span>
             </div>
 
             <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-light-outline-variant pt-3 dark:border-dark-outline-variant">

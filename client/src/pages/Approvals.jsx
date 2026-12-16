@@ -29,9 +29,9 @@ function riskChip(risk) { return <span className={`chip ${RISK[risk] || RISK.med
 
 function Timeline({ approval }) {
   const steps = [
-    ['Requested', 'The gateway paused the action.', true, 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
+    ['Requested', 'The gateway paused the action.', true, 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
     ['Reviewed', approval.reviewed_at ? `by ${approval.reviewed_by || 'reviewer'}` : 'Waiting for a human', !!approval.reviewed_at, 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]'],
-    ['Consumed', approval.consumed_at ? 'Approval used once' : approval.status === 'rejected' ? 'Not executed' : 'Not yet', !!approval.consumed_at, 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]'],
+    ['Consumed', approval.consumed_at ? 'Approval used once' : approval.status === 'rejected' ? 'Not executed' : 'Not yet', !!approval.consumed_at, 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]'],
     ['Executed', approval.status === 'consumed' ? 'Tool called through gateway' : 'Never called', approval.status === 'consumed', 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'],
   ];
   return <div className="grid gap-2 sm:grid-cols-4">{steps.map(([title, sub, done, tone], i) => <div key={title} className="relative rounded-xl border border-light-outline-variant p-2.5 dark:border-dark-outline-variant"><div className="flex items-center gap-1.5"><span className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${done ? tone : 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant'}`}>{done ? <CheckCircle2 size={12} /> : i + 1}</span><span className="font-label text-label-md">{title}</span></div><p className="mt-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{sub}</p></div>)}</div>;
@@ -106,7 +106,7 @@ export default function Approvals() {
       <StatCard icon={Inbox} label="Waiting for review" value={stats.pending} sub="Nothing runs until a human decides" meta={stats.pending ? 'Action needed' : 'Clear'} toneName="amber" />
       <StatCard icon={CheckCircle2} label="Approved & executed" value={stats.consumed} sub="Consumed exactly once" meta="Single use" toneName="green" />
       <StatCard icon={XCircle} label="Rejected" value={stats.rejected} sub="Tool was never invoked" meta="Recorded" toneName="red" />
-      <StatCard icon={Clock3} label="Expired / invalidated" value={stats.expired} sub="Failed closed without execution" meta="No replay" toneName="violet" />
+      <StatCard icon={Clock3} label="Expired / invalidated" value={stats.expired} sub="Failed closed without execution" meta="No replay" toneName="copper" />
     </div>
 
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
@@ -118,7 +118,7 @@ export default function Approvals() {
         <div className="flex flex-col">
           {pending.map((a, i) => (
             <button key={a.id} onClick={() => setSelectedId(a.id)} className={`flex items-start gap-3 border-b border-light-outline-variant px-4 py-3.5 text-left transition last:border-0 dark:border-dark-outline-variant ${selected?.id === a.id ? 'bg-[#FFF8F2] dark:bg-[#241710]' : 'hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low'}`}>
-              <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${i % 2 ? 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' : 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]'}`}><Bot size={17} /></span>
+              <span className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${i % 2 ? 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' : 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]'}`}><Bot size={17} /></span>
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1.5"><span className="truncate font-label text-label-md">{a.agent_name}</span>{riskChip(a.risk)}</span>
                 <span className="mt-0.5 block truncate font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{a.tool_name}</span>
@@ -194,7 +194,7 @@ export default function Approvals() {
           [Clock3, 'Expires', 'Every approval expires 15 minutes after creation. Expired requests return 410 and never run.'],
           [Lock, 'Single use', 'The approval is consumed before execution. A second attempt returns 409 — replay is rejected.'],
           [ShieldCheck, 'Re-checked', 'Before execution the gateway re-evaluates identity, permissions and current policy. Changes invalidate it.'],
-        ].map(([Icon, title, desc]) => <div key={title} className="rounded-xl border border-light-outline-variant p-3.5 dark:border-dark-outline-variant"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]"><Icon size={16} /></span><p className="mt-2 font-label text-label-md">{title}</p><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{desc}</p></div>)}
+        ].map(([Icon, title, desc]) => <div key={title} className="rounded-xl border border-light-outline-variant p-3.5 dark:border-dark-outline-variant"><span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]"><Icon size={16} /></span><p className="mt-2 font-label text-label-md">{title}</p><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{desc}</p></div>)}
       </div>
     </Panel>
 

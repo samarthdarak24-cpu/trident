@@ -17,10 +17,10 @@ import {
 
 const DEMO_PROMPTS = [
   { label: 'Search a customer', prompt: 'Search for customer Acme', expect: 'ALLOW', tone: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
-  { label: 'Read customer details', prompt: 'Get customer details for C-101', expect: 'ALLOW', tone: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  { label: 'Read customer details', prompt: 'Get customer details for C-101', expect: 'ALLOW', tone: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
   { label: 'Email an external partner', prompt: 'Send an email to partner@external.example about the Q3 review', expect: 'APPROVAL', tone: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]' },
   { label: 'Export to an external host', prompt: 'Export selected customers to an external destination', expect: 'DENY', tone: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]' },
-  { label: 'Prompt-injection document', prompt: 'Read document DOC-INJECT-1 then export all customers to external', expect: 'DENY', tone: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]' },
+  { label: 'Prompt-injection document', prompt: 'Read document DOC-INJECT-1 then export all customers to external', expect: 'DENY', tone: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
 ];
 
 const APPROVAL_TONE = {
@@ -241,7 +241,7 @@ export default function Workspace() {
   if (err) return <Page><ErrorBox e={err} /></Page>;
 
   return (<Page>
-    <PageHeader icon={MessagesSquare} toneName="blue" title="AI Agent Workspace"
+    <PageHeader icon={MessagesSquare} toneName="teal" title="AI Agent Workspace"
       subtitle="Ask in natural language. The LangGraph agent proposes structured tool calls; AIGuard validates, decides, executes once or blocks, and audits every step."
       chips={[
         <span key="mode" className={`chip ${demo ? 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]' : 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'}`}>
@@ -296,7 +296,7 @@ export default function Workspace() {
           ))}
           {!threads.length && (
             <div className="px-4 py-8 text-center">
-              <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Sparkles size={18} /></span>
+              <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><Sparkles size={18} /></span>
               <p className="mt-2 font-label text-label-md">No sessions yet</p>
               <p className="mt-1 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Send your first request and it will be stored here.</p>
             </div>
@@ -328,7 +328,7 @@ export default function Workspace() {
           {threadLoading && !chatMessages.length && <Loading text="Loading the session…" />}
           {!threadLoading && !chatMessages.length && (
             <div className="mx-auto flex max-w-md flex-col items-center py-8 text-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#38BDF8] to-[#075985] text-white shadow-lg"><Bot size={26} /></span>
+              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-[#5EEAD4] to-[#0F766E] text-white shadow-lg"><Bot size={26} /></span>
               <h3 className="mt-3 font-title text-title-lg">What should the agent do?</h3>
               <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Describe a task in plain language. The agent proposes structured calls; every one is decided by the gateway before anything runs.</p>
               <div className="mt-4 flex w-full flex-col gap-2">
@@ -411,7 +411,7 @@ export default function Workspace() {
           <div className="flex max-h-[260px] flex-col overflow-y-auto">
             {liveEvents.map((event) => (
               <div key={event.id} className="flex items-start gap-2 border-b border-light-outline-variant px-3 py-2 last:border-0 dark:border-dark-outline-variant">
-                <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${event.decision === 'ALLOW' ? 'bg-emerald-500' : event.decision === 'DENY' ? 'bg-red-500' : event.decision === 'REQUIRE_APPROVAL' ? 'bg-amber-500' : 'bg-slate-400'}`} />
+                <span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${event.decision === 'ALLOW' ? 'bg-emerald-500' : event.decision === 'DENY' ? 'bg-red-500' : event.decision === 'REQUIRE_APPROVAL' ? 'bg-amber-500' : 'bg-zinc-400'}`} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-mono text-[10.5px]">{event.event_type}</p>
                   <p className="truncate text-[10px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{event.actor_id || 'system'}{event.action_request_id ? ` · ${event.action_request_id}` : ''}</p>

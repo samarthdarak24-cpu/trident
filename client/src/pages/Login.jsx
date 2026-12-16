@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import { ShieldCheck, Lock, ArrowRight, Ban, Check, Hourglass, Eye, EyeOff, FlaskConical, UserPlus } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
-import { Logo } from '../components/ui';
+import { Logo, ShieldMark, Ambient } from '../components/ui';
 
 const ROLES = [
   ['admin', 'Security Admin', 'admin@aiguard.demo', 'Configure agents, policies & tools'],
@@ -20,8 +20,10 @@ export default function Login() {
   return (
   <div className="min-h-screen grid lg:grid-cols-2">
     {/* Brand panel */}
-    <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-charcoal text-white p-10">
-      <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(640px 420px at 85% -5%, rgba(229,90,49,.5), transparent 62%), radial-gradient(480px 360px at 0% 105%, rgba(0,99,133,.45), transparent 60%)' }} />
+    <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-[#12100e] text-white p-10">
+      <Ambient />
+      <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(640px 420px at 85% -5%, rgba(229,90,49,.42), transparent 62%), radial-gradient(560px 460px at 4% 18%, rgba(45,212,191,.2), transparent 60%)' }} />
+      <div aria-hidden className="absolute right-10 top-10 opacity-70"><ShieldMark size={92} glow /></div>
       <div aria-hidden className="drift-a absolute top-[18%] right-[8%] w-64 h-64 rounded-full bg-brand-coral/20 blur-3xl" />
       <div aria-hidden className="drift-b absolute bottom-[10%] left-[4%] w-56 h-56 rounded-full bg-[#D97706]/20 blur-3xl" />
       <div className="relative flex flex-col gap-14">
@@ -40,8 +42,9 @@ export default function Login() {
     </aside>
 
     {/* Form panel */}
-    <main className="flex flex-col items-center justify-center px-5 py-12">
-      <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .5 }} className="w-full max-w-md flex flex-col gap-6">
+    <main className="relative flex flex-col items-center justify-center overflow-hidden px-5 py-12">
+      <div aria-hidden className="drift-a absolute -right-24 top-10 h-64 w-64 rounded-full bg-coral/10 blur-3xl" />
+      <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .5 }} className="glass relative w-full max-w-md flex flex-col gap-6 rounded-3xl p-6 shadow-2xl shadow-black/30 sm:p-8">
         <div className="lg:hidden self-start"><Link to="/"><Logo /></Link></div>
         <div>
           <h2 className="font-display text-[30px] leading-[36px] tracking-[-0.8px] font-semibold">Welcome back</h2>
@@ -56,7 +59,7 @@ export default function Login() {
               <button type="button" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)} className="absolute right-3 text-light-on-surface-variant hover:text-light-on-surface">{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
             </span></label>
           {err && <motion.p initial={{opacity:0}} animate={{opacity:1}} className="chip bg-light-error-container text-light-on-error-container self-start !py-2 !px-3 max-w-full whitespace-normal">{err}</motion.p>}
-          <button disabled={busy} className="inline-flex justify-center items-center gap-2 px-5 py-3.5 rounded-full bg-charcoal dark:bg-dark-secondary text-white dark:text-dark-on-secondary font-label hover:opacity-90 active:scale-[.98] transition disabled:opacity-60 w-full"><Lock size={16} />{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={16} /></button>
+          <button disabled={busy} className="btn-coral w-full !py-3.5 disabled:opacity-60"><Lock size={16} />{busy ? 'Signing in…' : 'Sign in'}<ArrowRight size={16} /></button>
         </form>
 
         <div className="flex flex-wrap items-center justify-center gap-3 text-body-sm">
@@ -68,8 +71,8 @@ export default function Login() {
         <div className="flex items-center gap-3 text-body-sm text-light-on-surface-variant"><span className="flex-1 h-px bg-light-outline-variant" />one-click demo roles<span className="flex-1 h-px bg-light-outline-variant" /></div>
         <div className="flex flex-col gap-2.5">
           {ROLES.map(([role, label, em, desc]) => (
-            <button key={role} disabled={busy} onClick={() => go(() => api.demoLogin(role))} className="group flex items-center gap-3.5 rounded-2xl border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest px-4 py-3.5 text-left hover:border-light-primary hover:shadow-lg hover:shadow-light-primary/5 hover:-translate-y-px transition disabled:opacity-60">
-              <span className="w-10 h-10 rounded-full bg-charcoal dark:bg-dark-secondary text-white dark:text-dark-on-secondary flex items-center justify-center font-title shrink-0">{label[0]}</span>
+            <button key={role} disabled={busy} onClick={() => go(() => api.demoLogin(role))} className="group flex items-center gap-3.5 rounded-2xl border border-light-outline-variant bg-light-surface-container-lowest px-4 py-3.5 text-left transition duration-300 hover:-translate-y-0.5 hover:border-coral/60 hover:shadow-[0_18px_36px_-24px_rgba(229,87,47,.85)] disabled:opacity-60 dark:border-dark-outline-variant dark:bg-dark-surface-container-lowest">
+              <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#F1754C] to-[#A9541C] text-white flex items-center justify-center font-title shrink-0 shadow-lg shadow-coral/20">{label[0]}</span>
               <span className="flex-1 min-w-0"><span className="block font-label text-label-lg">{label}</span><span className="block text-body-sm text-light-on-surface-variant truncate">{desc} · <span className="font-mono text-[11px]">{em}</span></span></span>
               <ArrowRight size={17} className="text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 transition shrink-0" />
             </button>))}

@@ -19,12 +19,12 @@ const ROLE_INFO = {
     can: ['Register agents & tools', 'Edit / activate / roll back policies', 'Execute gateway actions', 'Manage users & roles'],
   },
   analyst: {
-    tone: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+    tone: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
     desc: 'Investigates decisions and proves them. Cannot change configuration or execute new actions.',
     can: ['Search every decision', 'Run security test scenarios', 'Verify & export audit evidence', 'Inspect approvals read-only'],
   },
   approver: {
-    tone: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+    tone: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
     desc: 'Decides sensitive actions. Sees exact arguments and must record a review reason.',
     can: ['View pending approvals', 'Approve or reject with a reason', 'See execution outcome', 'Read audit & reports'],
   },
@@ -111,7 +111,7 @@ export default function Users() {
       <StatCard icon={UsersIcon} label="Workspace users" value={stats.total} sub="One demo organisation" meta="org-1" toneName="coral" spark={[1, 2, 3, stats.total]} />
       <StatCard icon={Crown} label="Security admins" value={stats.admins} sub="Can execute & configure" meta="Least privilege" toneName="amber" spark={[1, 1, stats.admins]} />
       <StatCard icon={CheckCircle2} label="Active sessions allowed" value={stats.active} sub="Sign-in permitted" meta={`${stats.total ? Math.round(stats.active / stats.total * 100) : 0}%`} toneName="green" spark={[1, 2, stats.active]} />
-      <StatCard icon={Ban} label="Disabled" value={stats.disabled} sub="Existing sessions are rejected" meta="Instant" toneName="violet" spark={[0, 0, stats.disabled]} />
+      <StatCard icon={Ban} label="Disabled" value={stats.disabled} sub="Existing sessions are rejected" meta="Instant" toneName="copper" spark={[0, 0, stats.disabled]} />
     </div>
 
     <div className="grid gap-4 lg:grid-cols-3">

@@ -37,10 +37,10 @@ const EVENT_TONE = {
   'approval.approved': 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
   'approval.rejected': 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   'approval.expired': 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
-  'approval.invalidated': 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]',
-  'audit.verified': 'bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]',
-  'security_tests.run': 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
-  'report.exported': 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'approval.invalidated': 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
+  'audit.verified': 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
+  'security_tests.run': 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'report.exported': 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
 };
 const eventTone = (t) => EVENT_TONE[t] || 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
 const shortHash = (h, n = 10) => h ? `${String(h).slice(0, n)}…` : '—';
@@ -115,10 +115,10 @@ export default function Audit() {
   if (err) return <Page><ErrorBox e={err} /></Page>;
 
   return (<Page>
-    <PageHeader icon={ScrollText} title="Audit & Integrity" toneName="violet"
+    <PageHeader icon={ScrollText} title="Audit & Integrity" toneName="copper"
       subtitle="Every decision, approval and configuration change is appended to a SHA-256 hash chain. Verify it in one request, inspect individual evidence, and export a signed-scope bundle."
       chips={[
-        <span key="events" className="chip bg-[#EDE9FE] text-[#5B21B6] dark:bg-[#24183D] dark:text-[#C4B5FD]"><Fingerprint size={12} />{stats.total} chained events</span>,
+        <span key="events" className="chip bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]"><Fingerprint size={12} />{stats.total} chained events</span>,
         <span key="formula" className="chip bg-light-surface-container font-mono text-[10px] text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">hash = sha256(prev ‖ event)</span>,
       ]}
       actions={<>
@@ -133,9 +133,9 @@ export default function Audit() {
     {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-      <StatCard icon={ScrollText} label="Chained events" value={stats.total} sub="Newest 200 loaded for inspection" meta="Append-only" toneName="violet" spark={[2, 4, 6, 8]} />
+      <StatCard icon={ScrollText} label="Chained events" value={stats.total} sub="Newest 200 loaded for inspection" meta="Append-only" toneName="copper" spark={[2, 4, 6, 8]} />
       <StatCard icon={Activity} label="Gateway decisions" value={stats.decisions} sub="Allow, deny or approval" meta="Decision path" toneName="coral" spark={[1, 2, 3, 4]} />
-      <StatCard icon={Clock3} label="Today" value={stats.today} sub="Events written since midnight" meta="Live" toneName="blue" spark={[0, 1, 2, stats.today]} />
+      <StatCard icon={Clock3} label="Today" value={stats.today} sub="Events written since midnight" meta="Live" toneName="teal" spark={[0, 1, 2, stats.today]} />
       <StatCard icon={ShieldCheck} label="Verified events" value={integrity?.ok ? integrity.count : 0} sub={integrity ? (integrity.ok ? 'Whole chain matches its hashes' : 'Broken — inspect immediately') : 'Run Verify chain to check'} meta={integrity?.ok ? 'Chain valid' : integrity ? 'Broken' : 'Not checked'} toneName={integrity && !integrity.ok ? 'red' : 'green'} />
     </div>
 

@@ -15,8 +15,8 @@ import {
 
 const TONES = [
   'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
-  'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
-  'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
   'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
 ];
 const ENV_CHIP = 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
@@ -32,7 +32,7 @@ const AGENT_PRESETS = [
 
 const STATUS_CHIP = {
   ready: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
-  optional: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  optional: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
   off: 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant',
 };
 
@@ -143,7 +143,7 @@ export default function Agents() {
   if (err) return <Page><ErrorBox e={err} /></Page>;
 
   return (<Page>
-    <PageHeader icon={Bot} title="Agent Registry" toneName="blue"
+    <PageHeader icon={Bot} title="Agent Registry" toneName="teal"
       subtitle="Every AI agent that can ask the gateway for a tool. Assign the minimum tools each one needs — and disable an agent instantly if something looks wrong."
       chips={[
         <span key="active" className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{stats.active} active</span>,
@@ -158,9 +158,9 @@ export default function Agents() {
     {msg && !editing && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
 
     <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-      <StatCard icon={Bot} label="Registered agents" value={stats.agents} sub="Identities the gateway knows" meta="Registry" toneName="blue" spark={[1, 2, 2, 3, stats.agents]} skip />
+      <StatCard icon={Bot} label="Registered agents" value={stats.agents} sub="Identities the gateway knows" meta="Registry" toneName="teal" spark={[1, 2, 2, 3, stats.agents]} skip />
       <StatCard icon={CheckCircle2} label="Active now" value={stats.active} sub="Allowed to send requests" meta={`${stats.agents ? Math.round(stats.active / stats.agents * 100) : 0}%`} toneName="green" spark={[1, 1, 2, stats.active]} />
-      <StatCard icon={Wrench} label="Tool grants" value={stats.grants} sub="Explicitly assigned permissions" meta="Least privilege" toneName="violet" spark={[1, 2, 3, stats.grants]} />
+      <StatCard icon={Wrench} label="Tool grants" value={stats.grants} sub="Explicitly assigned permissions" meta="Least privilege" toneName="copper" spark={[1, 2, 3, stats.grants]} />
       <StatCard icon={Activity} label="Recorded calls" value={stats.calls} sub={`${stats.denied} blocked before execution`} meta="All agents" toneName="coral" spark={data.reqs.slice(0, 12).map((r) => r.decision === 'ALLOW' ? 2 : 1)} to="/app/gateway" />
       {bestAgent && <StatCard icon={Award} label="Best agent" value={bestAgent.a.name} sub={`${bestAgent.allowed} allowed / ${bestAgent.total} total calls`} meta="Most allowed" toneName="green" />}
     </div>
@@ -177,7 +177,7 @@ export default function Agents() {
         {integrationCards.map((c) => (
           <div key={c.key} className="flex flex-col gap-2.5 rounded-xl border border-light-outline-variant bg-light-surface-container-low p-3.5 dark:border-dark-outline-variant dark:bg-dark-surface-container-low">
             <div className="flex items-start gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><c.icon size={16} /></span>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]"><c.icon size={16} /></span>
               <div className="min-w-0 flex-1">
                 <p className="font-label text-label-lg">{c.title}</p>
                 <p className="truncate font-mono text-[10px] text-light-on-surface-variant/80 dark:text-dark-on-surface-variant/80">{c.sub}</p>
@@ -214,7 +214,7 @@ export default function Agents() {
       </div>
       <div className="grid gap-3 p-4 md:grid-cols-3">
         {[
-          ['Identity', 'The agent name is the identity the gateway resolves. Unknown or disabled agents are denied.', 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
+          ['Identity', 'The agent name is the identity the gateway resolves. Unknown or disabled agents are denied.', 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]'],
           ['Tool grants', 'Only tools on this list can be called. Everything else is denied by the unassigned-tool rule.', 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]'],
           ['Live behaviour', 'Disabling an agent takes effect on the very next request — no redeploy and no client change.', 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]'],
         ].map(([title, desc, tone]) => <div key={title} className="flex items-start gap-3 rounded-xl bg-light-surface-container-low p-3.5 dark:bg-dark-surface-container-low"><span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${tone}`}><ShieldCheck size={16} /></span><div><p className="font-label text-label-lg">{title}</p><p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{desc}</p></div></div>)}
