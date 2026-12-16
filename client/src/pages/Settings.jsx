@@ -195,7 +195,7 @@ export default function Settings() {
           <div className="flex flex-wrap gap-2">
             {Object.entries(data.health.tools || {}).map(([tool, n]) => <span key={tool} className="chip bg-light-surface-container font-mono text-[10px] text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">{tool} · {n}</span>)}
           </div>
-          <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Database size={12} className="mr-1 inline" />Persistence is a JSON demo store. The policy probe deliberately sends an unknown tool and expects a fail-closed DENY.</p>
+          <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Database size={12} className="mr-1 inline" />Persistence: <span className="font-mono">{data.health.mode || 'database'}</span>. The policy probe deliberately sends an unknown tool and expects a fail-closed DENY.</p>
         </div>}
       </motion.section>
     </div>

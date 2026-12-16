@@ -47,7 +47,7 @@ export default function Tools() {
       if (editing.mode === 'create') await api.createTool(body);
       else await api.patchTool(editing.tool.id, body);
       setMsg({ type: 'success', text: editing.mode === 'create' ? 'Tool registered. It can now be assigned to agents and called only through the gateway.' : 'Tool updated. The evaluator reads the new state on the next request.' });
-      setEditing(null); reload();
+      setEditing(null); await reload();
     } catch (x) { setMsg({ type: 'error', text: x.message }); }
     finally { setBusy(false); }
   };

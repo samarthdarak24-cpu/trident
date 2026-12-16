@@ -149,7 +149,7 @@ export default function Approvals() {
 
             <div className="rounded-xl border border-amber-200 bg-[#FFFBEB] p-3.5 dark:border-amber-800/50 dark:bg-[#2A2008]">
               <p className="flex items-center gap-1.5 font-label text-label-md text-[#92400E] dark:text-[#FDE047]"><AlertTriangle size={15} />Why this was paused</p>
-              <p className="mt-1 text-body-sm text-[#92400E]/90 dark:text-[#FDE047]/80">{pretty(selected.reason_code)} — the finance approval rule requires a human before a high-impact change can run. The protected tool has not been called.</p>
+              <p className="mt-1 text-body-sm text-[#92400E]/90 dark:text-[#FDE047]/80">{selected.reason || `${pretty(selected.reason_code)} — human approval is required before this high-impact action can run.`} The protected tool has not been called.</p>
             </div>
 
             <div>

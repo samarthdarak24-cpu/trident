@@ -182,7 +182,7 @@ def test_policy(policy_id: str, body: PolicyTestIn, user: User = Depends(require
         "decision": decision.to_dict(), "dry_run": True, "tool_invoked": False,
         "policy_id": policy.id, "matches_this_policy": decision.policy_id == policy.id,
         "note": "This is the deterministic evaluator response for the current live rule set. Toggle the rule to see the effect change."
-        if core else "Custom drafts are stored and versioned, but only the built-in core rules currently drive enforcement.",
+        if core else "Evaluated against active core and custom tenant policies.",
     }
 
 
