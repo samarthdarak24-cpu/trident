@@ -1,10 +1,11 @@
 # AIGuard — AI Agent Security and Governance Platform
 
-[![AIGuard — Hackathon Demonstration Video (click to watch)](docs/assets/aiguard-demo-thumbnail.jpg)](https://github.com/samarthdarak24-cpu/trident/releases/download/v1.0.0-hackathon-demo/1vid.-.MERGE.-.Videobolt.net.mp4)
+[![AIGuard — Hackathon Demonstration Video (click to watch on YouTube)](docs/assets/aiguard-demo-thumbnail.jpg)](https://youtu.be/4FEqYatbYn4)
 
-**AIGuard — Hackathon Demonstration Video** *(Click the preview above to watch / download the MP4)*
+**AIGuard — Hackathon Demonstration Video** *(Click the preview above to watch on YouTube)*
 Watch the complete working prototype, including real AI-agent execution, deterministic `ALLOW` / `DENY` / `REQUIRE_APPROVAL` gateway decisions, human approvals, and audit evidence.
-- **Watch / Download MP4:** https://github.com/samarthdarak24-cpu/trident/releases/download/v1.0.0-hackathon-demo/1vid.-.MERGE.-.Videobolt.net.mp4
+- **Watch on YouTube:** https://youtu.be/4FEqYatbYn4
+- **Download MP4 (GitHub Release):** https://github.com/samarthdarak24-cpu/trident/releases/download/v1.0.0-hackathon-demo/1vid.-.MERGE.-.Videobolt.net.mp4
 - **GitHub Release:** https://github.com/samarthdarak24-cpu/trident/releases/tag/v1.0.0-hackathon-demo
 
 ---
