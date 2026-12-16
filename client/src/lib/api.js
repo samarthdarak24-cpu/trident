@@ -8,8 +8,28 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TOKEN_KEY = 'ag_session_token';
 function getToken() { try { return sessionStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } }
 function setToken(t) { try { if (t) sessionStorage.setItem(TOKEN_KEY, t); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } }
+let refreshInFlight = null;
 
-async function req(path, opt = {}) {
+async function singleFlightRefresh() {
+  if (!refreshInFlight) {
+    refreshInFlight = fetch(B + '/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    })
+      .then(async (r) => {
+        if (!r.ok) return false;
+        const j = await r.json().catch(() => ({}));
+        if (j?.token) setToken(j.token);
+        return true;
+      })
+      .catch(() => false)
+      .finally(() => { refreshInFlight = null; });
+  }
+  return refreshInFlight;
+}
+
+async function req(path, opt = {}, allowRefresh = true) {
   const idempotent = !opt.method || opt.method.toUpperCase() === 'GET' || opt.method.toUpperCase() === 'HEAD';
   for (let attempt = 0; ; attempt += 1) {
     let r;
@@ -23,12 +43,16 @@ async function req(path, opt = {}) {
     }
     const t = await r.text(); let j; try { j = JSON.parse(t); } catch { j = { raw: t }; }
     if (!r.ok) {
+      if (r.status === 401 && allowRefresh && !path.startsWith('/auth/login') && path !== '/auth/refresh' && path !== '/auth/logout' && path !== '/auth/logout-all') {
+        const refreshed = await singleFlightRefresh();
+        if (refreshed) return req(path, opt, false);
+      }
       if (r.status === 401 && path !== '/auth/login') setToken('');
       if (idempotent && TRANSIENT_STATUS.has(r.status) && attempt < RETRY_DELAYS_MS.length) { await sleep(RETRY_DELAYS_MS[attempt]); continue; }
       const e = new Error(j.error || `Request failed (${r.status})`);
       e.status = r.status; e.data = j; throw e;
     }
-    if (j?.token && (path === '/auth/login' || path === '/auth/demo-login' || path === '/auth/evaluator-login')) setToken(j.token);
+    if (j?.token && (path === '/auth/login' || path === '/auth/demo-login' || path === '/auth/evaluator-login' || path === '/auth/refresh')) setToken(j.token);
     if (path === '/auth/logout' || path === '/auth/logout-all') setToken('');
     return j;
   }
@@ -36,7 +60,7 @@ async function req(path, opt = {}) {
 export const api = {
   health: () => req('/system/health'),
   me: () => req('/auth/me'), login: (email, password) => req('/auth/login', { method: 'POST', body: { email, password } }),
-  demoLogin: (role) => req('/auth/demo-login', { method: 'POST', body: { role } }), logout: () => req('/auth/logout', { method: 'POST' }),
+  demoLogin: (role) => req('/auth/demo-login', { method: 'POST', body: { role } }), refreshSession: () => req('/auth/refresh', { method: 'POST' }, false), logout: () => req('/auth/logout', { method: 'POST' }),
   updateProfile: (b) => req('/auth/profile', { method: 'PATCH', body: b }),
   changePassword: (b) => req('/auth/password', { method: 'POST', body: b }),
   summary: () => req('/dashboard/summary'), trends: () => req('/dashboard/trends'), activity: () => req('/dashboard/activity'),

@@ -23,7 +23,7 @@ export default function Login() {
     <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden bg-charcoal text-white p-10">
       <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(640px 420px at 85% -5%, rgba(229,90,49,.5), transparent 62%), radial-gradient(480px 360px at 0% 105%, rgba(0,99,133,.45), transparent 60%)' }} />
       <div aria-hidden className="drift-a absolute top-[18%] right-[8%] w-64 h-64 rounded-full bg-brand-coral/20 blur-3xl" />
-      <div aria-hidden className="drift-b absolute bottom-[10%] left-[4%] w-56 h-56 rounded-full bg-[#7C3AED]/20 blur-3xl" />
+      <div aria-hidden className="drift-b absolute bottom-[10%] left-[4%] w-56 h-56 rounded-full bg-[#D97706]/20 blur-3xl" />
       <div className="relative flex flex-col gap-14">
         <Link to="/" className="[&_span]:text-white"><Logo /></Link>
         <div>
@@ -74,7 +74,7 @@ export default function Login() {
               <ArrowRight size={17} className="text-light-on-surface-variant group-hover:text-light-primary group-hover:translate-x-0.5 transition shrink-0" />
             </button>))}
         </div>
-        <p className="text-body-sm text-light-on-surface-variant flex gap-1.5 items-center justify-center text-center"><ShieldCheck size={15} className="text-success shrink-0" /> HttpOnly session cookie · bcrypt-hashed demo password: <span className="font-mono">demo1234</span></p>
+        <p className="text-body-sm text-light-on-surface-variant flex gap-1.5 items-center justify-center text-center"><ShieldCheck size={15} className="text-success shrink-0" /> HttpOnly session cookie · Argon2id-hashed demo password: <span className="font-mono">demo1234</span></p>
         <Link to="/" className="text-center text-body-sm text-light-on-surface-variant hover:text-light-primary font-label">← Back to product site</Link>
       </motion.div>
     </main>

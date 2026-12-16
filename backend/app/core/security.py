@@ -63,6 +63,30 @@ def create_session(db: DbSession, user: User, request: Request) -> str:
     return token
 
 
+def rotate_session(db: DbSession, current_session: Session, user: User, request: Request) -> str:
+    """Revoke the current session token and issue a fresh rotated token."""
+    current_session.revoked_at = now()
+    return create_session(db, user, request)
+
+
+def cleanup_expired_sessions(db: DbSession) -> int:
+    """Prune expired sessions without touching active sessions."""
+    cutoff = now()
+    deleted = db.query(Session).filter(Session.expires_at < cutoff).delete(synchronize_session=False)
+    if deleted:
+        db.commit()
+    return int(deleted or 0)
+
+
+def extract_session_token(request: Request) -> str:
+    token = request.cookies.get(settings.session_cookie)
+    if not token:
+        auth_header = request.headers.get("authorization") or ""
+        if auth_header.lower().startswith("bearer "):
+            token = auth_header[7:].strip()
+    return token or ""
+
+
 def set_session_cookie(response: Response, token: str) -> None:
     response.set_cookie(
         key=settings.session_cookie,
@@ -85,11 +109,7 @@ def clear_session_cookie(response: Response) -> None:
 
 
 def _resolve_session_user(request: Request, db: DbSession) -> User:
-    token = request.cookies.get(settings.session_cookie)
-    if not token:
-        auth_header = request.headers.get("authorization") or ""
-        if auth_header.lower().startswith("bearer "):
-            token = auth_header[7:].strip()
+    token = extract_session_token(request)
     if not token:
         raise ApiError(401, "Not signed in")
     session = db.query(Session).filter(Session.token_hash == token_hash(token)).first()

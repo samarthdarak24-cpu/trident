@@ -16,7 +16,7 @@ from app.api import api_router
 from app.ai_agents.langgraph_adapter import ensure_langgraph_agent
 from app.core.config import settings
 from app.core.exceptions import ApiError, api_error_handler
-from app.core.security import ROLES  # noqa: F401  (documents the role set at import time)
+from app.core.security import ROLES, cleanup_expired_sessions  # noqa: F401  (documents the role set at import time)
 from app.database import SessionLocal, init_db
 from app.services import expire_stale_approvals, ensure_agent_workspace, ensure_org_agent, seed_database
 
@@ -47,6 +47,10 @@ async def lifespan(_app: FastAPI):
         except Exception as exc:
             logger.warning("Per-organization governed agent bootstrap skipped: %s", exc)
         expire_stale_approvals(db)
+        try:
+            cleanup_expired_sessions(db)
+        except Exception as exc:
+            logger.warning("Expired session cleanup skipped: %s", exc)
         if seeded:
             logger.info("Seeded the demo organization, users, agents, tools and audit history.")
         # Autonomous platform bootstrap: evaluator tenant + per-org governed agent.
@@ -95,6 +99,14 @@ def _cors_headers(request: Request) -> dict[str, str]:
     return {}
 
 
+_AUTH_RATE_PATHS = (
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/forgot-password",
+    "/api/v1/auth/reset-password",
+)
+
+
 @app.middleware("http")
 async def request_guard(request: Request, call_next):
     correlation_id = request.headers.get("x-correlation-id") or "cor-" + uuid.uuid4().hex[:8]
@@ -102,17 +114,18 @@ async def request_guard(request: Request, call_next):
     if request.method not in ("GET", "HEAD", "OPTIONS"):
         origin = request.headers.get("origin")
         if origin and origin not in settings.client_origins:
-            return JSONResponse(status_code=403, content={"error": "Origin is not allowed.", "correlation_id": correlation_id})
+            return JSONResponse(status_code=403, content={"error": "Origin is not allowed.", "correlation_id": correlation_id}, headers=_cors_headers(request))
         if request.headers.get("content-length") and int(request.headers["content-length"]) > 256 * 1024:
-            return JSONResponse(status_code=413, content={"error": "Request body too large.", "correlation_id": correlation_id})
+            return JSONResponse(status_code=413, content={"error": "Request body too large.", "correlation_id": correlation_id}, headers=_cors_headers(request))
     if settings.environment != "test" and not request.url.path.startswith(("/api/docs", "/api/openapi.json", "/api/v1/system/health")):
         key = f"{request.client.host if request.client else 'unknown'}:{request.url.path}"
         cutoff = time.time() - 60
         bucket = [t for t in _hits[key] if t > cutoff]
         bucket.append(time.time())
         _hits[key] = bucket
-        if len(bucket) > settings.rate_limit_per_minute:
-            return JSONResponse(status_code=429, content={"error": "Too many requests — wait a moment and try again.", "correlation_id": correlation_id})
+        limit = 15 if request.url.path in _AUTH_RATE_PATHS else settings.rate_limit_per_minute
+        if len(bucket) > limit:
+            return JSONResponse(status_code=429, content={"error": "Too many requests — wait a moment and try again.", "correlation_id": correlation_id}, headers=_cors_headers(request))
     response = await call_next(request)
     response.headers["X-Correlation-ID"] = correlation_id
     response.headers["X-Content-Type-Options"] = "nosniff"

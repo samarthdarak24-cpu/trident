@@ -566,3 +566,45 @@ def test_unhandled_500_includes_cors_only_for_allowed_origins(admin, monkeypatch
     res_bad_origin = client.post(f"{API}/providers/ollama/test", headers={"Origin": "https://evil.example"})
     assert res_bad_origin.status_code == 403
     assert res_bad_origin.headers.get("access-control-allow-origin") is None
+
+
+def test_session_refresh_rotation_reuse_detection_and_cleanup():
+    from app.core.security import cleanup_expired_sessions, token_hash
+    from app.models import Session as SessionModel
+
+    with TestClient(app) as c:
+        login = c.post(f"{API}/auth/demo-login", json={"role": "admin"})
+        assert login.status_code == 200
+        old_token = login.json()["token"]
+        assert "httponly" in (login.headers.get("set-cookie") or "").lower()
+
+        refreshed = c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {old_token}"})
+        assert refreshed.status_code == 200
+        new_token = refreshed.json()["token"]
+        assert new_token != old_token
+
+        # Clear TestClient cookie jar so Bearer header alone is tested.
+        c.cookies.clear()
+        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {new_token}"}).status_code == 200
+        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
+
+        # Replaying a rotated token on /auth/refresh revokes all active sessions for the user.
+        reuse = c.post(f"{API}/auth/refresh", headers={"Authorization": f"Bearer {old_token}"})
+        assert reuse.status_code == 401
+        assert "reuse" in reuse.json()["error"].lower()
+        assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {new_token}"}).status_code == 401
+
+        # Expired sessions are rejected and cleaned up safely.
+        login2 = c.post(f"{API}/auth/demo-login", json={"role": "analyst"})
+        assert login2.status_code == 200
+        tok2 = login2.json()["token"]
+        c.cookies.clear()
+        db = SessionLocal()
+        try:
+            row = db.query(SessionModel).filter(SessionModel.token_hash == token_hash(tok2)).first()
+            row.expires_at = "2000-01-01T00:00:00.000Z"
+            db.commit()
+            assert c.get(f"{API}/auth/me", headers={"Authorization": f"Bearer {tok2}"}).status_code == 401
+            assert cleanup_expired_sessions(db) >= 1
+        finally:
+            db.close()
