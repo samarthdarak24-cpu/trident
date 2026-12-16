@@ -264,8 +264,9 @@ def _run_agent(db: DbSession, thread: AgentThread, task: str, history: list[dict
                 db, thread, plan_res.plan.get("steps") or [],
                 mode="live", provider=provider_name, model=provider_model,
             )
+            final_state = "WAITING_FOR_APPROVAL" if any(s.get("decision") == "REQUIRE_APPROVAL" for s in executed) else "COMPLETED"
             final = generate_final_response(
-                db, organization_id=thread.organization_id, instruction=task, steps=executed, mode="live",
+                db, organization_id=thread.organization_id, instruction=task, steps=executed, state=final_state,
             )
             final_text = final.get("text") or "Completed."
             return {
@@ -299,8 +300,9 @@ def _run_agent(db: DbSession, thread: AgentThread, task: str, history: list[dict
     executed = _execute_gateway_plan(
         db, thread, plan.get("steps") or [], mode="deterministic", provider=None, model="deterministic",
     )
+    final_state = "WAITING_FOR_APPROVAL" if any(s.get("decision") == "REQUIRE_APPROVAL" for s in executed) else "COMPLETED"
     final = generate_final_response(
-        db, organization_id=thread.organization_id, instruction=task, steps=executed, mode="sandbox",
+        db, organization_id=thread.organization_id, instruction=task, steps=executed, state=final_state,
     )
     return {
         "final": final.get("text") or "Completed.",

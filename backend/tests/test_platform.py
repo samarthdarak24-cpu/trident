@@ -1094,10 +1094,6 @@ def test_workspace_uses_unified_provider_when_configured(client, monkeypatch):
             )
 
     monkeypatch.setattr("app.api.workspace.get_provider", lambda _name: FakeProvider())
-    monkeypatch.setattr(
-        "app.api.workspace.generate_final_response",
-        lambda *_a, **_kw: {"text": "Ticket T-101 checked via gateway."},
-    )
 
     thr = client.post(f"{API}/workspace/threads", json={"title": "Provider check", "agent": "AIGuardAgent"})
     assert thr.status_code == 201
