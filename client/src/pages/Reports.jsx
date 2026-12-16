@@ -199,7 +199,7 @@ export default function Reports() {
             </div>
           ))}
         </div>
-        <p className="mt-3 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">These are in-process Express timings on synthetic handlers — not a benchmark of a production deployment.</p>
+        <p className="mt-3 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">These are in-process FastAPI timings on synthetic handlers — not a benchmark of a production deployment.</p>
       </Panel>
 
       <Panel icon={Fingerprint} title="Evidence window & integrity" subtitle="What the bundle covers, and whether it still verifies." className="lg:col-span-7" delay={0.16}>
