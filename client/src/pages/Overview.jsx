@@ -28,12 +28,26 @@ const AGENT_TONES = [
   'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
   'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
 ];
-const QUICK = [
-  { to: '/app/gateway', icon: FlaskConical, title: 'Test an action', desc: 'Run a safe demo through the gateway.', chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
-  { to: '/app/policies', icon: Scale, title: 'Review policies', desc: 'See the rules behind every decision.', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
-  { to: '/app/audit', icon: ScrollText, title: 'Audit trail', desc: 'Verify the tamper-evident log.', chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
-  { to: '/app/reports', icon: FileBarChart, title: 'Export report', desc: 'Download evidence as JSON or CSV.', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
-];
+const QUICK_BY_ROLE = {
+  admin: [
+    { to: '/app/gateway', icon: FlaskConical, title: 'Test an action', desc: 'Run a safe demo through the gateway.', chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
+    { to: '/app/policies', icon: Scale, title: 'Review policies', desc: 'See the rules behind every decision.', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+    { to: '/app/audit', icon: ScrollText, title: 'Audit trail', desc: 'Verify the tamper-evident log.', chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
+    { to: '/app/reports', icon: FileBarChart, title: 'Export report', desc: 'Download evidence as JSON or CSV.', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
+  ],
+  analyst: [
+    { to: '/app/audit', icon: ScrollText, title: 'Verify audit chain', desc: 'Inspect & verify tamper-evident logs.', chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
+    { to: '/app/tests', icon: FlaskConical, title: 'Security Test Lab', desc: 'Run 13 automated security scenarios.', chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
+    { to: '/app/reports', icon: FileBarChart, title: 'Export evidence', desc: 'Download compliance JSON or CSV.', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
+    { to: '/app/policies', icon: Scale, title: 'Inspect policies', desc: 'Review active rules (read-only).', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  ],
+  approver: [
+    { to: '/app/approvals', icon: Hourglass, title: 'Review approvals', desc: 'Approve or reject paused actions.', chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
+    { to: '/app/audit', icon: ScrollText, title: 'Decision history', desc: 'Inspect past approval audit events.', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
+    { to: '/app/policies', icon: Scale, title: 'View policies', desc: 'Check why actions pause for review.', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+    { to: '/app/agents', icon: Bot, title: 'View AI agents', desc: 'See which agents request tools.', chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
+  ],
+};
 
 function prettyReason(code) {
   const t = String(code || '').replaceAll('_', ' ').toLowerCase();
@@ -263,18 +277,19 @@ export default function Overview() {
 
   const pct = (n) => summary.evaluated ? `${Math.round((n / summary.evaluated) * 100)}% of all` : '0%';
   const kpis = [
-    { id: 'evaluated', label: 'Actions checked', value: summary.evaluated, sub: 'Every agent action passes through', meta: 'All time', icon: ShieldCheck, chip: 'bg-gradient-to-br from-[#FFEDE8] to-[#FFD9CC] text-[#C4421B] dark:from-[#3B1409] dark:to-[#521A0B] dark:text-[#FFB199]', color: '#C4421B', spark: data.trends.map((d) => d.profit + d.loss), to: '/app/gateway' },
-    { id: 'allowed', label: 'Allowed safely', value: summary.allowed, sub: 'Completed through the gateway', meta: pct(summary.allowed), icon: CheckCircle2, chip: 'bg-gradient-to-br from-[#DCFCE7] to-[#BBF7D0] text-[#15803D] dark:from-[#0D2A19] dark:to-[#123B22] dark:text-[#86EFAC]', color: '#15803D', spark: data.trends.map((d) => d.profit), to: '/app/gateway' },
+    { id: 'evaluated', label: 'Actions checked', value: summary.evaluated, sub: 'Every agent action passes through', meta: 'All time', icon: ShieldCheck, chip: 'bg-gradient-to-br from-[#FFEDE8] to-[#FFD9CC] text-[#C4421B] dark:from-[#3B1409] dark:to-[#521A0B] dark:text-[#FFB199]', color: '#C4421B', spark: data.trends.map((d) => d.profit + d.loss), to: role === 'approver' ? '/app/audit' : '/app/gateway' },
+    { id: 'allowed', label: 'Allowed safely', value: summary.allowed, sub: 'Completed through the gateway', meta: pct(summary.allowed), icon: CheckCircle2, chip: 'bg-gradient-to-br from-[#DCFCE7] to-[#BBF7D0] text-[#15803D] dark:from-[#0D2A19] dark:to-[#123B22] dark:text-[#86EFAC]', color: '#15803D', spark: data.trends.map((d) => d.profit), to: role === 'approver' ? '/app/audit' : '/app/gateway' },
     { id: 'denied', label: 'Blocked', value: summary.denied, sub: 'Stopped before the tool ran', meta: pct(summary.denied), icon: Ban, chip: 'bg-gradient-to-br from-[#FEE2E2] to-[#FECACA] text-[#B91C1C] dark:from-[#3A1010] dark:to-[#4C1414] dark:text-[#FCA5A5]', color: '#DC2626', spark: data.trends.map((d) => Math.max(0, d.loss - d.approval)), to: '/app/audit' },
-    { id: 'pending', label: 'Waiting approval', value: pending, sub: pending > 0 ? 'A human must decide first' : 'Nothing is waiting right now', meta: pending > 0 ? 'Needs you' : 'Clear', icon: Hourglass, chip: 'bg-gradient-to-br from-[#FEF9C3] to-[#FEF08A] text-[#A16207] dark:from-[#33270A] dark:to-[#44360C] dark:text-[#FDE047]', color: '#D97706', spark: data.trends.map((d) => d.approval), to: '/app/approvals' },
+    { id: 'pending', label: 'Waiting approval', value: pending, sub: pending > 0 ? 'A human must decide first' : 'Nothing is waiting right now', meta: pending > 0 ? 'Needs you' : 'Clear', icon: Hourglass, chip: 'bg-gradient-to-br from-[#FEF9C3] to-[#FEF08A] text-[#A16207] dark:from-[#33270A] dark:to-[#44360C] dark:text-[#FDE047]', color: '#D97706', spark: data.trends.map((d) => d.approval), to: role === 'analyst' ? '/app/audit' : '/app/approvals' },
   ];
 
   const pendingLine = pending > 0
     ? <><b className="text-light-on-surface dark:text-dark-on-surface">{pending} action{pending === 1 ? ' is' : 's are'} waiting for approval</b> — nothing runs until a human decides.</>
     : <>Nothing is waiting right now — every action has already been decided.</>;
 
-  const primaryTo = role === 'approver' ? '/app/approvals' : '/app/gateway';
-  const primaryLabel = role === 'approver' ? `Review approvals${pending > 0 ? ` (${pending})` : ''}` : 'Open gateway';
+  const primaryTo = role === 'approver' ? '/app/approvals' : role === 'analyst' ? '/app/audit' : '/app/gateway';
+  const primaryLabel = role === 'approver' ? `Review approvals${pending > 0 ? ` (${pending})` : ''}` : role === 'analyst' ? 'Verify audit trail' : 'Open gateway';
+  const quickLinks = QUICK_BY_ROLE[role] || QUICK_BY_ROLE.admin;
 
   return (<Page>
     {/* Welcome hero */}
@@ -317,7 +332,7 @@ export default function Overview() {
     <motion.section id="how-it-works" {...fadeUp} transition={{ delay: .04 }} className="card scroll-mt-6 overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-light-outline-variant px-5 py-3.5 dark:border-dark-outline-variant">
         <h2 className="flex items-center gap-2 font-title text-title-md"><Sparkles size={16} className="text-light-primary" />New here? How AIGuard works</h2>
-        <Link to="/app/gateway" className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary transition-all hover:gap-2.5">Try a live demo <ArrowRight size={14} /></Link>
+        <Link to={primaryTo} className="inline-flex items-center gap-1.5 font-label text-label-md text-light-primary transition-all hover:gap-2.5">{role === 'approver' ? 'Open approval centre' : role === 'analyst' ? 'Inspect audit trail' : 'Try a live demo'} <ArrowRight size={14} /></Link>
       </div>
       <div className="grid gap-3 p-4 md:grid-cols-3">
         {STEPS.map((s) => (
@@ -414,7 +429,7 @@ export default function Overview() {
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><CheckCircle2 size={17} /></span>
             <p className="text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Every sensitive request has been reviewed. New ones will appear here.</p>
           </div>
-          <Link to="/app/gateway" className="btn-dark w-fit"><ShieldCheck size={16} />Open security gateway <ArrowRight size={15} /></Link>
+          <Link to={primaryTo} className="btn-dark w-fit">{role === 'approver' ? <Hourglass size={16} /> : role === 'analyst' ? <ScrollText size={16} /> : <ShieldCheck size={16} />}{role === 'approver' ? 'Open approval centre' : role === 'analyst' ? 'Inspect audit logs' : 'Open security gateway'} <ArrowRight size={15} /></Link>
         </>}
       </motion.article>
 
@@ -461,7 +476,7 @@ export default function Overview() {
         <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Shortcuts to the things you do most.</p>
       </header>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {QUICK.map((a) => (
+        {quickLinks.map((a) => (
           <Link key={a.to} to={a.to} className="card card-shine group flex items-center gap-3 p-4 transition hover:-translate-y-0.5 hover:border-light-primary/30">
             <span className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${a.chip}`}><a.icon size={19} /></span>
             <span className="min-w-0 flex-1">

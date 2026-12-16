@@ -83,7 +83,7 @@ export default function Shell() {
                   <Search size={17} className="text-light-on-surface-variant ml-1" />
                   <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search actions…" aria-label="Search actions"
                     className="w-32 bg-transparent px-2 text-body-sm focus:outline-none"
-                    onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { nav(`/app/gateway?q=${encodeURIComponent(q.trim())}`); closeMenus(); } }} />
+                    onKeyDown={(e) => { if (e.key === 'Enter' && q.trim()) { const target = user?.role === 'approver' ? '/app/approvals' : user?.role === 'analyst' ? '/app/audit' : `/app/gateway?q=${encodeURIComponent(q.trim())}`; nav(target); closeMenus(); } }} />
                 </label>
               </div>
 
@@ -119,7 +119,7 @@ export default function Shell() {
                       ))}
                       {!inbox.pending.length && <div className="px-4 py-8 text-center"><span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><ShieldCheck size={18} /></span><p className="mt-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">No approval is pending. Every action has been decided.</p></div>}
                     </div>
-                    <Link to="/app/approvals" onClick={closeMenus} className="flex items-center justify-between border-t border-light-outline-variant px-4 py-2.5 text-label-md font-label text-light-primary hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-low">Open approval centre <ArrowRight size={14} /></Link>
+                    <Link to={user?.role === 'analyst' ? '/app/audit' : '/app/approvals'} onClick={closeMenus} className="flex items-center justify-between border-t border-light-outline-variant px-4 py-2.5 text-label-md font-label text-light-primary hover:bg-light-surface-container-low dark:border-dark-outline-variant dark:hover:bg-dark-surface-container-low">{user?.role === 'analyst' ? 'Open audit logs' : 'Open approval centre'} <ArrowRight size={14} /></Link>
                   </div>
                 </>}
               </div>

@@ -11,20 +11,23 @@ import { useAuth } from '../context/AuthContext';
 const TOOLTIP_ID = 'sidebar-tooltip';
 
 const PRIMARY_LINKS = [
-  { to: '/app', label: 'Dashboard', icon: LayoutGrid, end: true },
-  { to: '/app/runs', label: 'AI Agent Runs', icon: Bot },
-  { to: '/app/gateway', label: 'Security Gateway', icon: ShieldCheck },
-  { to: '/app/policies', label: 'Policies', icon: Scale },
-  { to: '/app/approvals', label: 'Approvals', icon: Hourglass },
-  { to: '/app/tools', label: 'Tools & Integrations', icon: Wrench },
-  { to: '/app/audit', label: 'Audit Logs', icon: ScrollText },
-  { to: '/app/tests', label: 'Security Test Lab', icon: FlaskConical, evaluator: '/app/evaluator' },
+  { to: '/app', label: 'Dashboard', icon: LayoutGrid, end: true, roles: ['admin', 'analyst', 'approver', 'evaluator'] },
+  { to: '/app/runs', label: 'AI Agent Runs', icon: Bot, roles: ['admin', 'evaluator'] },
+  { to: '/app/gateway', label: 'Security Gateway', icon: ShieldCheck, roles: ['admin', 'evaluator'] },
+  { to: '/app/policies', label: 'Policies', icon: Scale, roles: ['admin', 'analyst'] },
+  { to: '/app/approvals', label: 'Approvals', icon: Hourglass, roles: ['admin', 'approver'] },
+  { to: '/app/tools', label: 'Tools & Integrations', icon: Wrench, roles: ['admin'] },
+  { to: '/app/audit', label: 'Audit Logs', icon: ScrollText, roles: ['admin', 'analyst', 'approver', 'evaluator'] },
+  { to: '/app/tests', label: 'Security Test Lab', icon: FlaskConical, evaluator: '/app/evaluator', roles: ['admin', 'analyst', 'evaluator'] },
+  { to: '/app/reports', label: 'Reports', icon: FileBarChart, roles: ['analyst'] },
 ];
 
 const MORE_LINKS = [
-  { to: '/app/workspace', label: 'Agent Workspace', icon: MessagesSquare },
-  { to: '/app/reports', label: 'Reports', icon: FileBarChart },
-  { to: '/app/agents', label: 'Agent Registry', icon: Users },
+  { to: '/app/workspace', label: 'Agent Workspace', icon: MessagesSquare, roles: ['admin', 'evaluator'] },
+  { to: '/app/reports', label: 'Reports', icon: FileBarChart, roles: ['admin'] },
+  { to: '/app/gateway', label: 'Security Gateway', icon: ShieldCheck, roles: ['analyst'] },
+  { to: '/app/policies', label: 'Policies', icon: Scale, roles: ['approver'] },
+  { to: '/app/agents', label: 'Agent Registry', icon: Users, roles: ['admin', 'analyst', 'approver'] },
 ];
 
 const ADMIN_MORE_LINKS = [
@@ -70,12 +73,14 @@ function SidebarContent({ expanded, onToggle, onCloseMobile, isMobile = false })
   const [tooltip, setTooltip] = useState(null);
   const tooltipRef = useRef(null);
 
-  const isEvaluator = user?.role === 'evaluator';
-  const isAdmin = ADMIN_ROLES.has(user?.role);
-  const primaryLinks = PRIMARY_LINKS.map((item) => isEvaluator && item.evaluator
+  const role = user?.role || 'admin';
+  const isEvaluator = role === 'evaluator';
+  const isAdmin = ADMIN_ROLES.has(role);
+  const canSee = (item) => !item.roles || item.roles.includes(role) || (isAdmin && item.roles.includes('admin'));
+  const primaryLinks = PRIMARY_LINKS.filter(canSee).map((item) => isEvaluator && item.evaluator
     ? { ...item, to: item.evaluator, label: 'Evaluator Workspace', icon: FlaskConical }
     : item);
-  const moreLinks = [...MORE_LINKS, ...(isAdmin ? ADMIN_MORE_LINKS : [])];
+  const moreLinks = [...MORE_LINKS.filter(canSee), ...(isAdmin ? ADMIN_MORE_LINKS : [])];
   const moreActive = moreLinks.some(({ to }) => location.pathname === to || location.pathname.startsWith(`${to}/`));
 
   const hideTooltip = () => setTooltip(null);
