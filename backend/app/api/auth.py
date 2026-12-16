@@ -46,7 +46,7 @@ def demo_login(body: DemoLoginIn, request: Request, response: Response, db: DbSe
     if not settings.allow_demo_login:
         raise ApiError(403, "Demo login is disabled in production.")
     role = body.role if body.role in ROLES else "admin"
-    user = db.query(User).filter(User.role == role, User.is_active.is_(True)).first()
+    user = db.query(User).filter(User.organization_id == "org-1", User.role == role, User.is_active.is_(True)).first()
     if not user:
         raise ApiError(404, "No active seeded demo user for that role")
     payload = _complete_login(db, request, response, user, "auth.demo_login", "DEMO_LOGIN")

@@ -274,7 +274,27 @@ def github_research_readme(args: dict) -> dict:
     search = github_search_repos({"query": query, "per_page": per_page})
     candidates = search.get("items") or []
     if not candidates:
-        raise RuntimeError(f"No public GitHub repositories matched the query: {query[:80]}")
+        # One bounded keyword fallback when a model supplies an overly specific multi-word query.
+        stop = {"a", "an", "the", "for", "of", "on", "in", "and", "or", "with", "to", "repo", "repository", "repositories", "github", "public", "project", "summary", "security", "posture"}
+        terms = [t for t in re.findall(r"[A-Za-z0-9_.-]+", query) if t.lower() not in stop][:3]
+        fallback_q = " ".join(terms)
+        if fallback_q and fallback_q.lower() != query.lower():
+            search = github_search_repos({"query": fallback_q, "per_page": per_page})
+            candidates = search.get("items") or []
+            if candidates:
+                query = fallback_q
+    if not candidates:
+        return {
+            "query": query,
+            "total_count": 0,
+            "candidates": [],
+            "selected": None,
+            "readme": None,
+            "empty": True,
+            "note": f"No public GitHub repositories matched the query: {query[:80]}",
+            "source": "github-public-api",
+            "duration_ms": max(0, round((time.perf_counter() - start) * 1000)),
+        }
     selected = candidates[0]
     readme = _fetch_readme(str(selected["full_name"]))
     return {
@@ -289,6 +309,12 @@ def github_research_readme(args: dict) -> dict:
 
 def github_research_verify(args: dict, result: dict) -> dict:
     """Verification: re-fetch the selected repository's README and compare its hash."""
+    if result.get("empty") or (not result.get("selected") and result.get("candidates") == []):
+        return {
+            "status": "no-results",
+            "method": "result-shape",
+            "detail": {"note": result.get("note") or "Search returned no repositories."},
+        }
     selected = result.get("selected") or {}
     repo = str(selected.get("full_name") or "").strip().strip("/")
     readme = result.get("readme") or {}

@@ -12,12 +12,19 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session as DbSession
 
 from app.ai_agents.langgraph_adapter import langgraph_adapter
+from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.security import get_current_user, require_roles
 from app.core.utils import now
 from app.database import get_db
 from app.models import Agent, AgentThread, AgentThreadMessage, Approval, SimulatedEmail, ToolDefinition, User, uid
 from app.platform_security import org_id
+from app.provider_manager import (
+    FreeOnlyViolation, ProviderError, enforce_tenant_limits,
+    generate_final_response, get_provider, resolve_selection,
+)
+from app.services import run_gateway
+from app.tools.registry import public_registry
 
 router = APIRouter(prefix="/workspace", tags=["agent-workspace"])
 
@@ -57,21 +64,59 @@ def _message_dict(message: AgentThreadMessage) -> dict:
     }
 
 
+def _active_unified_provider(db: DbSession, organization_id: str) -> tuple[str | None, str | None]:
+    selection = resolve_selection(db, organization_id)
+    name = selection.provider if selection else settings.active_ai_provider
+    if name == "openrouter" and settings.openrouter_configured:
+        model = selection.model if selection and selection.provider == "openrouter" else settings.openrouter_model
+        return "openrouter", model
+    if name == "gemini" and settings.gemini_configured and (not settings.free_only_mode or settings.gemini_free_tier_confirmed):
+        model = selection.model if selection and selection.provider == "gemini" else settings.gemini_model
+        return "gemini", model
+    if name == "ollama" and settings.ollama_configured:
+        model = selection.model if selection and selection.provider == "ollama" else settings.ollama_model
+        return "ollama", model
+    return None, None
+
+
 @router.get("")
 def workspace_status(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     framework = langgraph_adapter.status()
-    demo_mode = framework.get("model") == "deterministic"
+    langgraph_live = bool(framework.get("available") and framework.get("model") != "deterministic")
+    provider_name, provider_model = _active_unified_provider(db, org_id(user))
+
+    if langgraph_live:
+        demo_mode = False
+        engine = "langgraph"
+        model_label = framework.get("model")
+        note = "A live LangGraph model is configured. It proposes calls; the gateway authorizes them."
+    elif provider_name and provider_model:
+        demo_mode = False
+        engine = "unified-provider-manager"
+        model_label = f"{provider_name}/{provider_model}"
+        mode_tag = "on" if settings.free_only_mode else "off"
+        note = (
+            f"Workspace uses {provider_name} ({provider_model}) via the unified provider manager "
+            f"(FREE_ONLY_MODE={mode_tag}). Every tool call crosses the gateway."
+        )
+    else:
+        demo_mode = True
+        engine = "deterministic-demo"
+        model_label = "deterministic"
+        note = (
+            "No live AI provider is configured, so the workspace runs the deterministic planner demo. "
+            "Every tool call still crosses the gateway."
+        )
+
     return {
-        "framework": framework,
+        "framework": {**framework, "engine": engine, "provider": provider_name, "model": model_label},
+        "engine": engine,
+        "provider": provider_name,
         "mode": "deterministic-demo" if demo_mode else "live-model",
         "demo_mode": demo_mode,
-        "live_model_ready": framework.get("live_model_ready", False),
-        "model": framework.get("model"),
-        "note": (
-            "No model key is configured, so the workspace runs the deterministic planner demo. "
-            "Every tool call still crosses the gateway."
-            if demo_mode else "A live model is configured. It proposes calls; the gateway authorizes them."
-        ),
+        "live_model_ready": not demo_mode,
+        "model": model_label,
+        "note": note,
         "agents": [
             {"name": a.name, "status": a.status, "description": a.description}
             for a in db.query(Agent).filter(Agent.organization_id == org_id(user)).order_by(Agent.name).all()
@@ -161,16 +206,108 @@ def delete_thread(thread_id: str, user: User = Depends(require_roles("admin")), 
     return {"deleted": thread_id}
 
 
+def _execute_gateway_plan(db: DbSession, thread: AgentThread, steps_plan: list[dict], *, mode: str, provider: str | None, model: str | None) -> dict:
+    executed: list[dict] = []
+    for item in steps_plan:
+        tool_name = str(item.get("tool") or "").strip()
+        args = item.get("arguments") or {}
+        if not tool_name:
+            continue
+        out = run_gateway(
+            db, agent_name=thread.agent_name, tool_name=tool_name, args=args,
+            organization_id=thread.organization_id,
+        )
+        out = out[0] if isinstance(out, tuple) else out
+        dec = out.get("decision") or {}
+        req = out.get("request") or {}
+        apr = out.get("approval") or {}
+        exe = out.get("execution") or {}
+        executed.append({
+            "tool": tool_name,
+            "arguments": args,
+            "decision": dec.get("decision", "ERROR"),
+            "reason": dec.get("reason", ""),
+            "reason_code": dec.get("reason_code", ""),
+            "request_id": req.get("id"),
+            "policy_id": dec.get("policy_id"),
+            "policy_version": dec.get("policy_version"),
+            "approval_id": apr.get("id"),
+            "audit_event_ids": out.get("audit_event_ids") or [],
+            "result": exe.get("result"),
+            "error": exe.get("error"),
+            "duration_ms": exe.get("duration_ms"),
+            "note": item.get("reason", ""),
+        })
+    return executed
+
+
 def _run_agent(db: DbSession, thread: AgentThread, task: str, history: list[dict]) -> dict:
     framework = langgraph_adapter.status()
-    if not framework.get("available"):
-        raise ApiError(503, "LangGraph is not available: " + str(framework.get("error")))
-    try:
-        return langgraph_adapter.run(task=task, agent_name=thread.agent_name, history=history)
-    except RuntimeError as exc:
-        raise ApiError(503, str(exc)) from exc
-    except Exception as exc:  # keep the thread usable and do not leak internals
-        raise ApiError(502, f"The agent run failed: {type(exc).__name__}") from exc
+    if framework.get("available") and framework.get("model") != "deterministic":
+        try:
+            return langgraph_adapter.run(task=task, agent_name=thread.agent_name, history=history)
+        except RuntimeError as exc:
+            raise ApiError(503, str(exc)) from exc
+        except Exception as exc:
+            raise ApiError(502, f"The agent run failed: {type(exc).__name__}") from exc
+
+    provider_name, provider_model = _active_unified_provider(db, thread.organization_id)
+    if provider_name and provider_model:
+        try:
+            enforce_tenant_limits(db, organization_id=thread.organization_id)
+            provider = get_provider(provider_name)
+            tools_meta = public_registry(include_synthetic=True)
+            plan_res = provider.generate_plan(
+                instruction=task, tools=tools_meta, context={"history": history[-6:]}, model=provider_model,
+            )
+            executed = _execute_gateway_plan(
+                db, thread, plan_res.plan.get("steps") or [],
+                mode="live", provider=provider_name, model=provider_model,
+            )
+            final = generate_final_response(
+                db, organization_id=thread.organization_id, instruction=task, steps=executed, mode="live",
+            )
+            final_text = final.get("text") or "Completed."
+            return {
+                "final": final_text,
+                "steps": executed,
+                "framework": {
+                    "mode": "live", "engine": "unified-provider-manager",
+                    "provider": provider_name, "model": f"{provider_name}/{provider_model}",
+                },
+                "enforcement": "The model proposes; AIGuard decides, executes once or blocks, and audits every step.",
+            }
+        except (ProviderError, FreeOnlyViolation) as exc:
+            raise ApiError(503, f"AI provider unavailable ({provider_name}): {exc}") from exc
+        except ApiError:
+            raise
+        except Exception as exc:
+            raise ApiError(502, f"The agent run failed: {type(exc).__name__}") from exc
+
+    if framework.get("available"):
+        try:
+            return langgraph_adapter.run(task=task, agent_name=thread.agent_name, history=history)
+        except RuntimeError as exc:
+            raise ApiError(503, str(exc)) from exc
+        except Exception as exc:
+            raise ApiError(502, f"The agent run failed: {type(exc).__name__}") from exc
+
+    # Deterministic fallback when neither a live provider nor langchain_core is available.
+    from app.agent_runtime.planner import _local_plan
+    from app.tools.registry import tool_names
+    plan = _local_plan(task, tool_names(), thread.organization_id)
+    executed = _execute_gateway_plan(
+        db, thread, plan.get("steps") or [], mode="deterministic", provider=None, model="deterministic",
+    )
+    final = generate_final_response(
+        db, organization_id=thread.organization_id, instruction=task, steps=executed, mode="sandbox",
+    )
+    return {
+        "final": final.get("text") or "Completed.",
+        "steps": executed,
+        "framework": {"mode": "deterministic", "engine": "deterministic-demo", "model": "deterministic"},
+        "enforcement": "The model proposes; AIGuard decides, executes once or blocks, and audits every step.",
+    }
 
 
 def _store_assistant(db: DbSession, thread: AgentThread, run: dict) -> AgentThreadMessage:
@@ -187,7 +324,7 @@ def _store_assistant(db: DbSession, thread: AgentThread, run: dict) -> AgentThre
 
 
 @router.post("/threads/{thread_id}/messages", status_code=201)
-def send_message(thread_id: str, body: MessageIn, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
+def send_message(thread_id: str, body: MessageIn, user: User = Depends(require_roles("admin", "company_admin", "platform_admin")), db: DbSession = Depends(get_db)):
     thread = _owned_thread(db, thread_id, user)
     content = body.content.strip()
     if not content:
@@ -225,7 +362,7 @@ def send_message(thread_id: str, body: MessageIn, user: User = Depends(require_r
 
 
 @router.post("/threads/{thread_id}/retry", status_code=201)
-def retry_message(thread_id: str, user: User = Depends(require_roles("admin")), db: DbSession = Depends(get_db)):
+def retry_message(thread_id: str, user: User = Depends(require_roles("admin", "company_admin", "platform_admin")), db: DbSession = Depends(get_db)):
     """Re-run the agent for the last user turn without duplicating that turn."""
     thread = _owned_thread(db, thread_id, user)
     messages = (

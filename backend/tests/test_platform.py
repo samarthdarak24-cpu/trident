@@ -1049,3 +1049,64 @@ def test_record_step_truncates_long_fields_for_postgres(client):
         assert len(row.action) == 80
         assert len(row.tool) == 80
         assert len(row.risk) == 20
+
+
+def test_github_research_readme_handles_empty_search_gracefully(monkeypatch):
+    """Empty GitHub search results are valid no-results outcomes, not tool crashes."""
+    from app.tools.registry import github_research_readme, github_research_verify
+
+    monkeypatch.setattr(
+        "app.tools.registry.github_search_repos",
+        lambda _args: {"total_count": 0, "items": [], "source": "github-public-api", "duration_ms": 5},
+    )
+    out = github_research_readme({"query": "nonexistent xyzzy repo 999999", "per_page": 5})
+    assert out["empty"] is True
+    assert out["candidates"] == []
+    assert out["selected"] is None
+    ver = github_research_verify({"query": "nonexistent xyzzy repo 999999"}, out)
+    assert ver["status"] == "no-results"
+
+
+def test_workspace_uses_unified_provider_when_configured(client, monkeypatch):
+    """Workspace connects to unified provider_manager and routes every tool call through run_gateway."""
+    from dataclasses import replace
+    from app.provider_manager import PlanResult, settings as pm_settings
+
+    reg = new_company(client, "wsp")
+    patched = replace(pm_settings, active_ai_provider="openrouter", openrouter_api_key="or-test-key", openrouter_model="openrouter/free")
+    monkeypatch.setattr("app.api.workspace.settings", patched)
+    monkeypatch.setattr("app.provider_manager.settings", patched)
+
+    status = client.get(f"{API}/workspace")
+    assert status.status_code == 200
+    body = status.json()
+    assert body["demo_mode"] is False
+    assert body["engine"] == "unified-provider-manager"
+    assert body["model"] == "openrouter/openrouter/free"
+
+    class FakeProvider:
+        def generate_plan(self, *, instruction, tools, context=None, model=None):
+            return PlanResult(
+                plan={"steps": [{"id": "step_1", "tool": "get_ticket", "arguments": {"ticket_id": "T-101"}, "reason": "Check ticket"}]},
+                usage={"provider": "openrouter", "cost": 0},
+                model=model or "openrouter/free",
+                provider="openrouter",
+            )
+
+    monkeypatch.setattr("app.api.workspace.get_provider", lambda _name: FakeProvider())
+    monkeypatch.setattr(
+        "app.api.workspace.generate_final_response",
+        lambda *_a, **_kw: {"text": "Ticket T-101 checked via gateway."},
+    )
+
+    thr = client.post(f"{API}/workspace/threads", json={"title": "Provider check", "agent": "AIGuardAgent"})
+    assert thr.status_code == 201
+    tid = thr.json()["id"]
+    msg = client.post(f"{API}/workspace/threads/{tid}/messages", json={"content": "Check ticket T-101"})
+    assert msg.status_code == 201
+    data = msg.json()
+    assert data["framework"]["engine"] == "unified-provider-manager"
+    assert data["message"]["model_mode"] == "live"
+    assert len(data["message"]["steps"]) == 1
+    assert data["message"]["steps"][0]["tool"] == "get_ticket"
+    assert data["message"]["steps"][0]["decision"] == "ALLOW"

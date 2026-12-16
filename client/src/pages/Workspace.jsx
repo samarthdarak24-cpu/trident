@@ -261,8 +261,8 @@ export default function Workspace() {
 
     <Notice toneName={demo ? 'warning' : 'success'}>
       {demo
-        ? <>Demo mode: no LLM key is configured, so a deterministic planner proposes the tool calls. This is explicitly labelled and is not presented as a live model request. Every call still crosses the real gateway with real policy, approval and audit enforcement.</>
-        : <>Live model mode: <b>{status?.model}</b> proposes tool calls. The model never authorizes itself; the gateway makes the final decision on every step.</>}
+        ? <>Deterministic mode: no live AI provider is configured, so a deterministic planner proposes the tool calls. This is explicitly labelled and is not presented as a live model request. Every call still crosses the real gateway with real policy, approval and audit enforcement.</>
+        : <>Live model mode ({status?.engine === 'unified-provider-manager' ? 'Unified Provider Manager' : 'LangGraph'}): <b>{status?.model}</b> proposes tool calls. The model never authorizes itself; the gateway makes the final decision on every step.</>}
     </Notice>
 
     {!canRun && (

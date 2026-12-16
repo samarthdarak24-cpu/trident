@@ -356,10 +356,10 @@ class OllamaProvider(BaseProvider):
         }
         if fmt_json:
             body["format"] = "json"
-        response = httpx.post(
-            f"{self._base_url()}/api/chat", json=body, headers=self._headers(),
-            timeout=timeout or settings.ollama_timeout_seconds,
-        )
+        post_kwargs: dict = {"json": body, "timeout": timeout or settings.ollama_timeout_seconds}
+        if hdrs := self._headers():
+            post_kwargs["headers"] = hdrs
+        response = httpx.post(f"{self._base_url()}/api/chat", **post_kwargs)
         if response.status_code != 200:
             raise ProviderError(f"Ollama HTTP {response.status_code}")
         payload = response.json()
@@ -382,7 +382,10 @@ class OllamaProvider(BaseProvider):
 
     def health_check(self, model: str | None = None) -> dict:
         try:
-            response = httpx.get(f"{self._base_url()}/api/tags", headers=self._headers(), timeout=5)
+            get_kwargs: dict = {"timeout": 5}
+            if hdrs := self._headers():
+                get_kwargs["headers"] = hdrs
+            response = httpx.get(f"{self._base_url()}/api/tags", **get_kwargs)
             if response.status_code != 200:
                 return {"ok": False, "status": "service_unavailable", "model": model or settings.ollama_model,
                         "detail": f"Ollama HTTP {response.status_code}"}
