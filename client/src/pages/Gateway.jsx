@@ -313,17 +313,17 @@ export default function Gateway() {
         </div>
       </header>
       <div className="w-full overflow-x-auto rounded-lg border border-light-outline-variant dark:border-dark-outline-variant">
-        <table className="w-full min-w-[820px] border-collapse text-left">
-          <thead className="bg-light-surface-container-low dark:bg-dark-surface-container-low"><tr><th className="lbl">When</th><th className="lbl">Agent</th><th className="lbl">Tool</th><th className="lbl">Decision</th><th className="lbl">Status</th><th className="lbl">Why</th><th className="lbl">Inspect</th></tr></thead>
+        <table className="w-full min-w-[760px] border-collapse text-left">
+          <thead className="bg-light-surface-container-low dark:bg-dark-surface-container-low"><tr><th className="lbl whitespace-nowrap">When</th><th className="lbl whitespace-nowrap">Agent</th><th className="lbl whitespace-nowrap">Tool</th><th className="lbl whitespace-nowrap">Decision</th><th className="lbl whitespace-nowrap">Status</th><th className="lbl whitespace-nowrap">Why</th><th className="lbl whitespace-nowrap">Inspect</th></tr></thead>
           <tbody className="divide-y divide-light-outline-variant dark:divide-dark-outline-variant">
             {filtered.map((r) => (
               <tr key={r.id} className="cursor-pointer transition hover:bg-light-surface-container-low dark:hover:bg-dark-surface-container-low" onClick={() => setDetail(r)}>
                 <td className="cell whitespace-nowrap text-body-sm tabular-nums text-light-on-surface-variant dark:text-dark-on-surface-variant">{fmtDate(r.created_at)}</td>
-                <td className="cell"><span className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FFEDE8] text-[11px] font-bold text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]">{r.agent_name?.[0] || 'A'}</span><span className="font-label text-label-md">{r.agent_name}</span></span></td>
-                <td className="cell font-mono text-[12px]">{r.tool_name}</td>
-                <td className="cell"><DecisionBadge d={r.decision} /></td>
-                <td className="cell"><StatusPill s={r.status} /></td>
-                <td className="cell text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{pretty(r.reason_code)}</td>
+                <td className="cell whitespace-nowrap"><span className="flex items-center gap-2"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FFEDE8] text-[11px] font-bold text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]">{r.agent_name?.[0] || 'A'}</span><span className="font-label text-label-md">{r.agent_name}</span></span></td>
+                <td className="cell whitespace-nowrap font-mono text-[12px]">{r.tool_name}</td>
+                <td className="cell whitespace-nowrap"><DecisionBadge d={r.decision} /></td>
+                <td className="cell whitespace-nowrap"><StatusPill s={r.status} /></td>
+                <td className="cell max-w-[200px] truncate text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" title={pretty(r.reason_code)}>{pretty(r.reason_code)}</td>
                 <td className="cell"><button className="rounded-full border border-light-outline-variant px-2.5 py-1 text-label-sm hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant">Open</button></td>
               </tr>
             ))}
