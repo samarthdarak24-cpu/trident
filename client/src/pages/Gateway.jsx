@@ -186,8 +186,8 @@ export default function Gateway() {
   const pending = summary.pendingApprovals;
   const health = data.health;
   const checkRows = [
-    ['Backend API', health?.checks?.api || 'unknown', 'Express route responded'],
-    ['Persistence', health?.checks?.store || 'unknown', 'JSON demo store (not PostgreSQL)'],
+    ['Backend API', health?.checks?.api || 'unknown', 'FastAPI route responded'],
+    ['Persistence', health?.checks?.database || health?.checks?.store || 'unknown', health?.mode || 'Database persistence'],
     ['Policy evaluator', health?.checks?.policy_engine || 'unknown', 'Deterministic probe returned a decision'],
     ['Gateway', health?.checks?.gateway || 'unknown', 'Enforcement endpoint available'],
     ['Protected tools', health?.checks?.protected_tools || 'unknown', 'Synthetic, local, counted'],
@@ -282,7 +282,7 @@ export default function Gateway() {
             </div>
           ))}
         </div>
-        <p className="flex items-start gap-1.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Database size={13} className="mt-0.5 shrink-0" />Persistence is a JSON demo store. Production would use PostgreSQL and independent chain-head anchoring.</p>
+        <p className="flex items-start gap-1.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><Database size={13} className="mt-0.5 shrink-0" />Persistence: <span className="font-mono">{health?.mode || 'database'}</span>. Audit chain uses internal SHA-256 hash chaining with HMAC-signed anchors.</p>
       </motion.article>
 
       <Panel icon={Activity} title="Invocation counters" subtitle="A DENY must leave the protected tool count unchanged." className="lg:col-span-5" bodyClass="p-4" delay={.12}>
