@@ -19,19 +19,19 @@ const ROLE_CHIP = { admin: 'Security Admin', analyst: 'GRC Analyst', approver: '
 const FILTERS = [['ALL', 'All'], ['ALLOW', 'Allowed'], ['DENY', 'Blocked'], ['REQUIRE_APPROVAL', 'Needs approval']];
 const STEPS = [
   { n: 1, icon: Bot, title: 'An agent asks', desc: 'A bot requests a tool, like reading a ticket or exporting records.', wrap: 'bg-[#FFF3EE] dark:bg-[#2A1610]', chip: 'bg-[#FFE1D6] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
-  { n: 2, icon: ShieldCheck, title: 'AIGuard checks', desc: 'Your policies run server-side — agent, tool, arguments and risk.', wrap: 'bg-[#F0FAFF] dark:bg-[#0E1E26]', chip: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  { n: 2, icon: ShieldCheck, title: 'AIGuard checks', desc: 'Your policies run server-side — agent, tool, arguments and risk.', wrap: 'bg-[#F0FAFF] dark:bg-[#0E1E26]', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
   { n: 3, icon: CheckCircle2, title: 'You get a decision', desc: 'Allowed, blocked, or paused for a human. Nothing slips through.', wrap: 'bg-[#F2FBF5] dark:bg-[#0E2016]', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
 ];
 const AGENT_TONES = [
   'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
-  'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
-  'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
+  'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
   'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
 ];
 const QUICK = [
   { to: '/app/gateway', icon: FlaskConical, title: 'Test an action', desc: 'Run a safe demo through the gateway.', chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]' },
-  { to: '/app/policies', icon: Scale, title: 'Review policies', desc: 'See the rules behind every decision.', chip: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
-  { to: '/app/audit', icon: ScrollText, title: 'Audit trail', desc: 'Verify the tamper-evident log.', chip: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]' },
+  { to: '/app/policies', icon: Scale, title: 'Review policies', desc: 'See the rules behind every decision.', chip: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  { to: '/app/audit', icon: ScrollText, title: 'Audit trail', desc: 'Verify the tamper-evident log.', chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
   { to: '/app/reports', icon: FileBarChart, title: 'Export report', desc: 'Download evidence as JSON or CSV.', chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
 ];
 
@@ -84,18 +84,18 @@ function GatewayOrbit({ agents, policies, events, pending }) {
         <defs>
           <linearGradient id="orbitLine" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0" stopColor="#E55A31" stopOpacity=".55" />
-            <stop offset="1" stopColor="#006385" stopOpacity=".55" />
+            <stop offset="1" stopColor="#0F766E" stopOpacity=".55" />
           </linearGradient>
         </defs>
         <circle cx="180" cy="135" r="82" stroke="#E55A31" strokeOpacity=".22" strokeWidth="1.5" strokeDasharray="4 8" className="flow-dash" />
-        <circle cx="180" cy="135" r="116" stroke="#006385" strokeOpacity=".14" strokeWidth="1.5" strokeDasharray="2 10" />
+        <circle cx="180" cy="135" r="116" stroke="#0F766E" strokeOpacity=".14" strokeWidth="1.5" strokeDasharray="2 10" />
         <path d="M180 135 L74 62 M180 135 L286 58 M180 135 L78 208 M180 135 L284 210" stroke="url(#orbitLine)" strokeWidth="1.5" strokeDasharray="4 6" className="flow-dash" />
       </svg>
 
       <div className="absolute left-1/2 top-1/2 h-[188px] w-[188px] -translate-x-1/2 -translate-y-1/2">
         <motion.div className="h-full w-full" animate={{ rotate: 360 }} transition={{ duration: 26, repeat: Infinity, ease: 'linear' }}>
           <span className="absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 rounded-full bg-[#E55A31] shadow-[0_0_0_5px_rgba(229,90,49,.14)]" />
-          <span className="absolute bottom-2 right-3 h-2 w-2 rounded-full bg-[#006385] shadow-[0_0_0_4px_rgba(0,99,133,.12)]" />
+          <span className="absolute bottom-2 right-3 h-2 w-2 rounded-full bg-[#0F766E] shadow-[0_0_0_4px_rgba(15,118,110,.16)]" />
         </motion.div>
       </div>
 
@@ -109,9 +109,9 @@ function GatewayOrbit({ agents, policies, events, pending }) {
         </span>
       </div>
 
-      <FloatCard className="left-0 top-3" icon={Bot} label="AI agents" value={`${agents} active`} tone="bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]" />
+      <FloatCard className="left-0 top-3" icon={Bot} label="AI agents" value={`${agents} active`} tone="bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]" />
       <FloatCard className="right-0 top-1" icon={Scale} label="Policies" value={`${policies} enforcing`} tone="bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]" delay="1.2s" />
-      <FloatCard className="left-0 bottom-1" icon={ScrollText} label="Audit log" value={`${events} events`} tone="bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]" delay="2.1s" />
+      <FloatCard className="left-0 bottom-1" icon={ScrollText} label="Audit log" value={`${events} events`} tone="bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]" delay="2.1s" />
       <FloatCard className="right-0 bottom-0" icon={Clock3} label="Approvals" value={`${pending} waiting`} tone="bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]" delay=".7s" />
     </div>
   );
@@ -251,7 +251,7 @@ export default function Overview() {
   const acts = useMemo(() => reqs.filter((r) => (filter === 'ALL' || r.decision === filter) && JSON.stringify(r).toLowerCase().includes(q.toLowerCase())).slice(0, 8), [reqs, q, filter]);
   const filterCounts = useMemo(() => ({ ALL: reqs.length, ALLOW: reqs.filter((r) => r.decision === 'ALLOW').length, DENY: reqs.filter((r) => r.decision === 'DENY').length, REQUIRE_APPROVAL: reqs.filter((r) => r.decision === 'REQUIRE_APPROVAL').length }), [reqs]);
 
-  if (loading) return <Page><Loading text="Getting your security overview ready…" /></Page>;
+  if (loading && !data) return <Page><Loading text="Getting your security overview ready…" /></Page>;
   if (err) return <Page><ErrorBox e={err} /></Page>;
 
   const summary = data.summary;
@@ -302,11 +302,11 @@ export default function Overview() {
             <a href="#how-it-works" className="btn-ghost"><Sparkles size={16} />See how it works</a>
           </div>
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">
-            <span className="flex items-center gap-1.5"><Bot size={14} className="text-[#006385] dark:text-[#77D1FF]" /><b className="text-light-on-surface dark:text-dark-on-surface">{summary.activeAgents}</b> active agents</span>
+            <span className="flex items-center gap-1.5"><Bot size={14} className="text-[#0F766E] dark:text-[#77D1FF]" /><b className="text-light-on-surface dark:text-dark-on-surface">{summary.activeAgents}</b> active agents</span>
             <span className="hidden h-3 w-px bg-light-outline-variant dark:bg-dark-outline-variant sm:block" />
             <span className="flex items-center gap-1.5"><Scale size={14} className="text-[#C4421B] dark:text-[#FF8B6A]" /><b className="text-light-on-surface dark:text-dark-on-surface">{activePolicies}</b> policies enforcing</span>
             <span className="hidden h-3 w-px bg-light-outline-variant dark:bg-dark-outline-variant sm:block" />
-            <span className="flex items-center gap-1.5"><ScrollText size={14} className="text-[#6D28D9] dark:text-[#C4B5FD]" /><b className="text-light-on-surface dark:text-dark-on-surface">{summary.auditEvents}</b> audit events</span>
+            <span className="flex items-center gap-1.5"><ScrollText size={14} className="text-[#9A5B10] dark:text-[#FCD34D]" /><b className="text-light-on-surface dark:text-dark-on-surface">{summary.auditEvents}</b> audit events</span>
           </div>
         </div>
         <GatewayOrbit agents={summary.activeAgents} policies={activePolicies} events={summary.auditEvents} pending={pending} />

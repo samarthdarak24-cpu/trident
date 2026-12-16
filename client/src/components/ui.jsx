@@ -6,10 +6,53 @@ import {
   ShieldAlert, X, XCircle,
 } from 'lucide-react';
 
+/** Animated shield core used in the logo, login and page headers. */
+export function ShieldMark({ size = 36, className = '', glow = true }) {
+  return (
+    <span style={{ width: size, height: size }} className={`relative inline-flex shrink-0 items-center justify-center ${className}`}>
+      {glow && <span aria-hidden className="absolute inset-0 rounded-2xl bg-teal/25 blur-md pulse-glow" />}
+      <svg viewBox="0 0 48 48" width={size} height={size} fill="none" aria-hidden="true" className="relative drop-shadow-[0_6px_12px_rgba(229,87,47,.35)]">
+        <defs>
+          <linearGradient id="ag-shield" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#F2B441" /><stop offset=".45" stopColor="#E5572F" /><stop offset="1" stopColor="#B66A3C" />
+          </linearGradient>
+        </defs>
+        <path d="M24 3 L42 10 V25 C42 36 34 43 24 46 C14 43 6 36 6 25 V10 Z" fill="url(#ag-shield)" />
+        <path d="M24 8 L37 13 V25 C37 33 31 39 24 41 C17 39 11 33 11 25 V13 Z" stroke="#2DD4BF" strokeOpacity=".7" strokeWidth="1.5" />
+        <path d="M17 24 L22 29 L32 18" stroke="#fff" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
+}
+
 export function Logo({ size = 36 }) {
-  return (<span className="flex items-center gap-2 shrink-0"><span style={{ width: size, height: size }} className="rounded-full bg-light-primary text-light-on-primary flex items-center justify-center">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M7 17L17 7M17 7H9M17 7V15" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg></span>
-    <span className="font-title text-title-lg">AIGuard</span></span>);
+  return (<span className="flex items-center gap-2 shrink-0"><ShieldMark size={size} />
+    <span className="font-title text-title-lg tracking-tight">AIGuard</span></span>);
+}
+
+/** Ambient warm lighting + subtle grid. Decorative only, never covers content. */
+export function Ambient({ className = '' }) {
+  return (
+    <div aria-hidden className={`pointer-events-none absolute inset-0 overflow-hidden ${className}`}>
+      <span className="drift-a absolute -right-20 -top-24 h-64 w-64 rounded-full bg-coral/15 blur-3xl" />
+      <span className="drift-b absolute -bottom-24 left-1/4 h-56 w-56 rounded-full bg-teal/10 blur-3xl" />
+      <span className="absolute inset-0 opacity-[.4] [background-image:linear-gradient(rgba(226,164,112,.05)_1px,transparent_1px),linear-gradient(90deg,rgba(226,164,112,.05)_1px,transparent_1px)] [background-size:36px_36px]" />
+    </div>
+  );
+}
+
+/** Small animated bar chart for dashboards and reports. */
+export function MetricBar({ values = [], tone = '#E5572F', className = '' }) {
+  const max = Math.max(1, ...values);
+  return (
+    <div className={`flex h-10 items-end gap-1 ${className}`} aria-hidden="true">
+      {values.map((v, i) => (
+        <motion.span key={i} className="meter-in min-w-[3px] flex-1 rounded-t-full"
+          style={{ height: `${Math.max(8, (v / max) * 100)}%`, background: `linear-gradient(180deg, ${tone}, rgba(182,106,60,.35))` }}
+          transition={{ delay: i * .06, duration: .6 }} />
+      ))}
+    </div>
+  );
 }
 
 export const ROLE_LABEL = {
@@ -18,12 +61,12 @@ export const ROLE_LABEL = {
 };
 export const ROLE_CHIP = {
   admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
-  analyst: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
-  approver: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  analyst: 'bg-[#D6F7F1] text-[#0F766E] dark:bg-[#063B36] dark:text-[#5EEAD4]',
+  approver: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
   platform_admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
   company_admin: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
   employee: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
-  evaluator: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
+  evaluator: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
 };
 export const ROLE_LINE = {
   admin: 'You can configure agents, tools and policies — every change is audited.',
@@ -79,7 +122,16 @@ export function CountUp({ value = 0, className = '', immediate = false }) {
   return <span ref={ref} className={className}>{n.toLocaleString()}</span>;
 }
 
-export function Page({ children }) { return <motion.main initial="initial" animate="animate" className="flex-1 min-w-0 flex flex-col gap-gutter-lg">{children}</motion.main>; }
+export function Page({ children }) {
+  return (
+    <motion.main initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: .32, ease: [0.22, 1, 0.36, 1] }}
+      className="relative flex min-w-0 flex-1 flex-col gap-gutter-lg">
+      <Ambient />
+      <div className="relative flex min-w-0 flex-1 flex-col gap-gutter-lg">{children}</div>
+    </motion.main>
+  );
+}
 export function Loading({ text = 'Loading from AIGuard…' }) {
   return <div className="card p-card-pad flex items-center gap-3 text-light-on-surface-variant dark:text-dark-on-surface-variant"><span className="w-5 h-5 rounded-full border-2 border-light-primary border-t-transparent animate-spin" />{text}</div>;
 }
@@ -133,20 +185,20 @@ const TONES = {
     chip: 'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
     glow: 'bg-[#FFD9CC] dark:bg-[#7C2D12]', line: '#C4421B',
   },
-  blue: {
-    icon: 'bg-gradient-to-br from-[#38BDF8] to-[#075985] text-white shadow-[0_12px_26px_-12px_rgba(0,99,133,.65)]',
-    chip: 'bg-[#DDF4FB] text-[#006385] dark:bg-[#0B2F3B] dark:text-[#77D1FF]',
-    glow: 'bg-[#C9F0FF] dark:bg-[#0E4A5C]', line: '#006385',
+  teal: {
+    icon: 'bg-gradient-to-br from-[#5EEAD4] to-[#0F766E] text-[#04211E] shadow-[0_12px_26px_-12px_rgba(13,148,136,.65)]',
+    chip: 'bg-[#D6F7F1] text-[#0F766E] dark:bg-[#063B36] dark:text-[#5EEAD4]',
+    glow: 'bg-[#A7F3E5] dark:bg-[#0B4A44]', line: '#14B8A6',
   },
   green: {
     icon: 'bg-gradient-to-br from-[#4ADE80] to-[#15803D] text-white shadow-[0_12px_26px_-12px_rgba(21,128,61,.55)]',
     chip: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]',
     glow: 'bg-[#C9F7D8] dark:bg-[#0D3A20]', line: '#15803D',
   },
-  violet: {
-    icon: 'bg-gradient-to-br from-[#A78BFA] to-[#5B21B6] text-white shadow-[0_12px_26px_-12px_rgba(109,40,217,.6)]',
-    chip: 'bg-[#F1EBFF] text-[#6D28D9] dark:bg-[#24183D] dark:text-[#C4B5FD]',
-    glow: 'bg-[#E9DDFF] dark:bg-[#3B1D6E]', line: '#6D28D9',
+  copper: {
+    icon: 'bg-gradient-to-br from-[#F2B441] to-[#A9541C] text-[#2A1206] shadow-[0_12px_26px_-12px_rgba(182,106,60,.65)]',
+    chip: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]',
+    glow: 'bg-[#FDE7BA] dark:bg-[#4A3309]', line: '#D97706',
   },
   amber: {
     icon: 'bg-gradient-to-br from-[#FBBF24] to-[#B45309] text-white shadow-[0_12px_26px_-12px_rgba(180,83,9,.55)]',
@@ -166,9 +218,15 @@ export const TONE_CHIP = Object.fromEntries(Object.entries(TONES).map(([k, v]) =
 export function PageHeader({ icon: Icon, title, subtitle, chips = [], actions, toneName = 'coral' }) {
   const t = tone(toneName);
   return (
-    <motion.section {...fadeUp} className="relative overflow-hidden rounded-2xl border border-light-outline-variant bg-gradient-to-br from-[#FFF7F2] via-white to-[#F0FAFF] shadow-[0_24px_70px_-46px_rgba(196,66,27,.4)] dark:border-dark-outline-variant dark:from-[#1C1411] dark:via-[#161619] dark:to-[#0E1A20]">
+    <motion.section {...fadeUp} className="relative overflow-hidden rounded-2xl border border-light-outline-variant bg-gradient-to-br from-[#FFF7F2] via-white to-[#FDF3E3] shadow-[0_24px_70px_-46px_rgba(196,66,27,.4)] dark:border-[#5A3524]/60 dark:from-[#211A16] dark:via-[#171516] dark:to-[#10201D]">
       <div aria-hidden className={`pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full ${t.glow} opacity-50 blur-3xl drift-a`} />
-      <div aria-hidden className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#C9F0FF] opacity-40 blur-3xl dark:bg-[#0E4A5C] dark:opacity-25" />
+      <div aria-hidden className="pointer-events-none absolute -bottom-24 left-1/3 h-48 w-48 rounded-full bg-[#A7F3E5] opacity-40 blur-3xl dark:bg-[#0B4A44] dark:opacity-25" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-30 [background-image:linear-gradient(rgba(226,164,112,.07)_1px,transparent_1px),linear-gradient(90deg,rgba(226,164,112,.07)_1px,transparent_1px)] [background-size:32px_32px]" />
+      <div aria-hidden className="pointer-events-none absolute right-6 top-1/2 hidden h-36 w-36 -translate-y-1/2 opacity-50 lg:block">
+        <span className="absolute inset-0 rounded-full border border-teal/35 spin-slow" />
+        <span className="absolute inset-3 rounded-full border border-dashed border-coral/40 flow-dash" />
+        <span className="absolute inset-7 rounded-full border border-gold/30 ring-pulse" />
+      </div>
       <div className="relative flex flex-col gap-5 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
         <div className="flex min-w-0 items-start gap-4">
           <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl sm:h-14 sm:w-14 ${t.icon}`}><Icon size={24} /></span>
@@ -224,8 +282,8 @@ export function StatCard({ icon: Icon, label, value, sub, meta, spark, toneName 
       {to && <ArrowUpRight size={15} className="absolute bottom-5 right-4 text-light-on-surface-variant opacity-0 transition group-hover:opacity-100 dark:text-dark-on-surface-variant" />}
     </>
   );
-  if (to) return <Link to={to} className="card card-shine group relative flex h-full flex-col gap-3 overflow-hidden p-5 transition duration-200 hover:-translate-y-1 hover:border-light-primary/30">{inner}</Link>;
-  return <motion.div {...fadeUp} transition={{ delay }} className="card card-shine group relative flex h-full flex-col gap-3 overflow-hidden p-5">{inner}</motion.div>;
+  if (to) return <Link to={to} className="card card-shine group relative flex h-full flex-col gap-3 overflow-hidden p-5 transition duration-300 hover:-translate-y-1 hover:border-coral/50 hover:shadow-[0_26px_60px_-34px_rgba(229,87,47,.8)]">{inner}</Link>;
+  return <motion.div {...fadeUp} transition={{ delay }} whileHover={{ y: -3 }} className="card card-shine group relative flex h-full flex-col gap-3 overflow-hidden p-5 transition duration-300 hover:border-coral/40">{inner}</motion.div>;
 }
 
 export function PillTabs({ items, value, onChange, className = '' }) {
@@ -295,7 +353,7 @@ const NOTICE_STYLES = {
   success: ['bg-[#F0FDF4] text-[#166534] border-[#BBF7D0] dark:bg-[#0B2214] dark:text-[#86EFAC] dark:border-[#14532D]', CheckCircle2],
   error: ['bg-[#FEF2F2] text-[#991B1B] border-[#FECACA] dark:bg-[#2A0E0E] dark:text-[#FCA5A5] dark:border-[#7F1D1D]', XCircle],
   warning: ['bg-[#FFFBEB] text-[#92400E] border-[#FDE68A] dark:bg-[#2A2008] dark:text-[#FDE047] dark:border-[#713F12]', AlertTriangle],
-  info: ['bg-[#F0F9FF] text-[#075985] border-[#BAE6FD] dark:bg-[#08222E] dark:text-[#7DD3FC] dark:border-[#0C4A6E]', Info],
+  info: ['bg-[#E8FAF6] text-[#0F766E] border-[#A7F3E5] dark:bg-[#063B36] dark:text-[#5EEAD4] dark:border-[#115E57]', Info],
 };
 export function Notice({ toneName = 'info', children, onClose, className = '' }) {
   const [cls, Icon] = NOTICE_STYLES[toneName] || NOTICE_STYLES.info;
@@ -351,13 +409,21 @@ export function AccessDenied({ roles = 'admin', backTo = '/app' }) {
   </Page>;
 }
 
-export function useLoad(fn, deps = [], refreshMs = 5000) {
+export function useLoad(fn, deps = [], refreshMs = 0) {
   const [data, setData] = useState(null); const [err, setErr] = useState(null); const [loading, setLoading] = useState(true);
   // Keep the latest loader in a ref so polling always uses the current closure.
   const fnRef = useRef(fn); fnRef.current = fn;
-  const reload = useCallback(() => { setLoading(true); Promise.resolve().then(() => fnRef.current()).then((d) => { setData(d); setErr(null); }).catch(setErr).finally(() => setLoading(false)); }, []);
+  const hasDataRef = useRef(false);
+  const reload = useCallback(() => {
+    if (!hasDataRef.current) setLoading(true);
+    Promise.resolve()
+      .then(() => fnRef.current())
+      .then((d) => { hasDataRef.current = true; setData(d); setErr(null); })
+      .catch(setErr)
+      .finally(() => setLoading(false));
+  }, []);
   useEffect(reload, deps); // eslint-disable-line react-hooks/exhaustive-deps
-  // Real-time refresh: poll the loader on an interval when refreshMs > 0.
+  // Optional background refresh when a caller explicitly passes refreshMs > 0.
   useEffect(() => { if (!refreshMs || refreshMs <= 0) return undefined; const t = setInterval(reload, refreshMs); return () => clearInterval(t); }, [refreshMs, reload]);
   return { data, err, loading, reload, setData };
 }
