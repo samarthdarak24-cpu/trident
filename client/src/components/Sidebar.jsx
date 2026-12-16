@@ -12,25 +12,26 @@ const TOOLTIP_ID = 'sidebar-tooltip';
 
 const PRIMARY_LINKS = [
   { to: '/app', label: 'Dashboard', icon: LayoutGrid, end: true },
-  { to: '/app/runs', label: 'Agent Runs', icon: Bot },
+  { to: '/app/runs', label: 'AI Agent Runs', icon: Bot },
   { to: '/app/gateway', label: 'Security Gateway', icon: ShieldCheck },
-  { to: '/app/tests', label: 'Security Test Lab', icon: FlaskConical, evaluator: '/app/evaluator' },
   { to: '/app/policies', label: 'Policies', icon: Scale },
   { to: '/app/approvals', label: 'Approvals', icon: Hourglass },
+  { to: '/app/tools', label: 'Tools & Integrations', icon: Wrench },
   { to: '/app/audit', label: 'Audit Logs', icon: ScrollText },
-  { to: '/app/reports', label: 'Reports', icon: FileBarChart },
-];
-
-const TOOL_LINKS = [
-  { to: '/app/tools', label: 'Protected Tools', icon: Wrench },
-  { to: '/app/connectors', label: 'Integration Centre', icon: Plug },
+  { to: '/app/tests', label: 'Security Test Lab', icon: FlaskConical, evaluator: '/app/evaluator' },
 ];
 
 const MORE_LINKS = [
   { to: '/app/workspace', label: 'Agent Workspace', icon: MessagesSquare },
+  { to: '/app/reports', label: 'Reports', icon: FileBarChart },
   { to: '/app/agents', label: 'Agent Registry', icon: Users },
+];
+
+const ADMIN_MORE_LINKS = [
   { to: '/app/providers', label: 'AI Providers', icon: Activity },
+  { to: '/app/connectors', label: 'Integration Centre', icon: Plug },
   { to: '/app/integrations', label: 'Integration Overview', icon: Layers },
+  { to: '/app/users', label: 'Users & Roles', icon: UserCog },
 ];
 
 const ADMIN_ROLES = new Set(['admin', 'company_admin', 'platform_admin']);
@@ -74,7 +75,7 @@ function SidebarContent({ expanded, onToggle, onCloseMobile, isMobile = false })
   const primaryLinks = PRIMARY_LINKS.map((item) => isEvaluator && item.evaluator
     ? { ...item, to: item.evaluator, label: 'Evaluator Workspace', icon: FlaskConical }
     : item);
-  const moreLinks = [...MORE_LINKS, ...(isAdmin ? [{ to: '/app/users', label: 'Users & Roles', icon: UserCog }] : [])];
+  const moreLinks = [...MORE_LINKS, ...(isAdmin ? ADMIN_MORE_LINKS : [])];
   const moreActive = moreLinks.some(({ to }) => location.pathname === to || location.pathname.startsWith(`${to}/`));
 
   const hideTooltip = () => setTooltip(null);
@@ -169,18 +170,6 @@ function SidebarContent({ expanded, onToggle, onCloseMobile, isMobile = false })
     <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <nav id="sidebar-navigation" aria-label="Primary navigation" className="flex flex-col gap-1">
         {primaryLinks.map((item) => <SidebarLink
-          key={item.to}
-          {...item}
-          expanded={expanded}
-          onNavigate={handleNavigate}
-          showTooltip={showTooltip}
-          hideTooltip={hideTooltip}
-          tooltipLabel={tooltip?.label}
-        />)}
-
-        <div role="separator" aria-hidden="true" className="my-2 border-t border-light-outline-variant dark:border-dark-outline-variant" />
-        {expanded && <p className="px-3 pb-1 font-label text-[10px] uppercase tracking-[0.08em] text-light-on-surface-variant dark:text-dark-on-surface-variant">Tools &amp; integrations</p>}
-        {TOOL_LINKS.map((item) => <SidebarLink
           key={item.to}
           {...item}
           expanded={expanded}
