@@ -31,4 +31,10 @@ td.cell { @apply px-4 py-3.5 text-body-md; }
 .flow-dash { animation: dash-flow 1.8s linear infinite; }
 .float-slow { animation: float-y 6s ease-in-out infinite; }
 .ring-pulse { animation: ring-pulse 3.2s ease-out infinite; }
-@media (prefers-reduced-motion: reduce) { .grad-animated, .logo-marquee, .drift-a, .drift-b, .flow-dash, .float-slow, .ring-pulse { animation: none !important; } }
+@keyframes sidebar-drawer-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes sidebar-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sidebar-tooltip-in { from { opacity: 0; transform: translate(4px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
+.sidebar-drawer-in { animation: sidebar-drawer-in 180ms cubic-bezier(0.2, 0, 0, 1); }
+.sidebar-backdrop-in { animation: sidebar-backdrop-in 160ms ease-out; }
+.sidebar-tooltip { animation: sidebar-tooltip-in 100ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .grad-animated, .logo-marquee, .drift-a, .drift-b, .flow-dash, .float-slow, .ring-pulse, .sidebar-drawer-in, .sidebar-backdrop-in, .sidebar-tooltip { animation: none !important; } }
