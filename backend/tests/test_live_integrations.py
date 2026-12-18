@@ -6,6 +6,7 @@ and never claim a live provider success.
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import sys
 import uuid
@@ -230,6 +231,8 @@ def test_mcp_discovery_approval_and_governed_execution(client, monkeypatch):
 
 def test_browser_probe_launches_system_chrome_when_configured(monkeypatch):
     from app.tools import browser as browser_module
+    if importlib.util.find_spec("playwright") is None:
+        pytest.skip("playwright optional extra is not installed (pip install '.[browser]')")
     executable = browser_module.browser_adapter.executable()
     if not executable:
         pytest.skip("No Chrome/Chromium executable available")

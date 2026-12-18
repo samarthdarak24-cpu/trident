@@ -105,14 +105,16 @@ Observed with **agent-governance-toolkit-core 5.0.0**:
 The adapter in `backend/app/governance.py` reports availability at `/api/v1/system/health` and is optional: the
 AIGuard evaluator is authoritative and the app runs without AGT installed.
 
-## Legacy Express suite (kept for reference)
+## Legacy Express suite (kept for reference only)
+
+The original Express prototype lives in `server/` but is **superseded by the FastAPI backend** and is not
+part of the normal run path. It requires its own dependencies (`npm install --prefix server`) and must not be
+run on port 9000 alongside FastAPI. The root `npm test` runs the FastAPI suite (`backend/tests`), not this one.
 
 ```powershell
+npm install --prefix server   # only if you explicitly want the legacy suite
 npm test --prefix server
 ```
-
-**14 passed, 0 failed.** The FastAPI backend supersedes it on port 9000, but the old suite still documents the
-original contract.
 
 ## Frontend
 

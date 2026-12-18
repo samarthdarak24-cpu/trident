@@ -2,11 +2,13 @@
   "name": "aiguard",
   "private": true,
   "scripts": {
-    "install:all": "npm install --prefix server && npm install --prefix client",
-    "dev": "concurrently \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "install:all": "npm install --prefix client",
+    "dev": "concurrently -n api,web -c cyan,magenta \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "node scripts/dev-api.mjs",
+    "dev:web": "npm run dev --prefix client",
     "build": "npm run build --prefix client",
-    "test": "npm test --prefix server",
-    "start": "npm start --prefix server"
+    "test": "node scripts/test-api.mjs",
+    "start": "npm run dev:api"
   },
   "devDependencies": { "concurrently": "^9.1.2" }
 }

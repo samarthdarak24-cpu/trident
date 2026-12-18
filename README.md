@@ -161,6 +161,14 @@ See [.env.example](.env.example) for the complete list. Key variables:
 
 ## 12. Starting the Application Locally
 
+**One command (from the repo root, after the install steps in §8):**
+```powershell
+npm run dev
+```
+This starts the FastAPI backend on `:9000` (using `.venv-agt`) and the Vite frontend on `:8000` together.
+
+**Or run the two processes separately:**
+
 **Terminal 1 — Backend (FastAPI on port 9000):**
 ```powershell
 Set-Location backend
@@ -171,12 +179,13 @@ Set-Location backend
 ```powershell
 npm run dev --prefix client
 ```
-Open http://localhost:8000 in your browser.
+Open http://localhost:8000 in your browser (both `http://localhost:8000` and `http://127.0.0.1:8000` are allowed origins).
 
 ## 13. Running Tests & Production Build
 ```powershell
-# Full backend & security test suite
-.\.venv-agt\Scripts\python.exe -m pytest -q backend/tests
+# Full backend & security test suite (from repo root)
+npm test
+# equivalent: .\.venv-agt\Scripts\python.exe -m pytest -q backend/tests
 
 # Frontend production build
 npm run build --prefix client
