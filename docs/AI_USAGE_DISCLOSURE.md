@@ -33,7 +33,7 @@ AIGuard operates in `FREE_ONLY_MODE=true` by default and never silently switches
 
 ## 3. Open-Source Technologies & Libraries
 
-### Backend (`backend/requirements.txt`)
+### Backend (`backend/pyproject.toml`)
 - **FastAPI** & **Uvicorn** — REST API, dependency injection, SSE event streaming, and ASGI serving.
 - **SQLAlchemy 2.x** & **Alembic** — ORM, schema definitions, and database migrations (SQLite for local dev, PostgreSQL via `psycopg` on Render).
 - **Pydantic v2** — Request/response schema validation.
