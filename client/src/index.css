@@ -21,7 +21,8 @@
   --ink-muted: #b6a89c;
 }
 
-html { scroll-behavior: smooth; background: var(--shell); }
+html { scroll-behavior: smooth; background: #f4f5f7; }
+html.dark { background: var(--shell); }
 body {
   @apply font-body antialiased;
   background-color: #f4f5f7;
