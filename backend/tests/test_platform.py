@@ -545,6 +545,68 @@ def test_run_model_mode_reflects_selected_provider_before_planning(client):
         assert run.model_mode == "openrouter"
 
 
+def test_agent_identity_resolves_both_id_and_display_name(client):
+    """A run may submit an agent id (e.g. "agt-support") instead of its display name.
+
+    Both must resolve to the same governed Agent; otherwise every tool call in
+    such a run fails closed with AGENT_NOT_FOUND even though the identity is valid.
+    """
+    from app.database import SessionLocal
+    from app.models import Agent
+    from app.services import _agent_by_name
+
+    body = new_company(client, "agtid")
+    org = body["organization"]["id"]
+    with SessionLocal() as db:
+        agent = db.query(Agent).filter(
+            Agent.organization_id == org, Agent.name == "AIGuardAgent"
+        ).first()
+        assert agent is not None
+        assert _agent_by_name(db, agent.name, org).id == agent.id
+        assert _agent_by_name(db, agent.id, org).id == agent.id
+        # Tenant scoping still holds: another org cannot resolve this agent by id.
+        assert _agent_by_name(db, agent.id, "org-does-not-exist") is None
+
+
+def test_run_submitted_with_agent_id_executes_without_agent_not_found(client, monkeypatch):
+    """A run that names an agent by id must not fail with AGENT_NOT_FOUND."""
+    from app.database import SessionLocal
+    from app.models import Agent, AuditEvent, User
+    from app.agent_runtime import orchestrator
+    from app.services import run_gateway as real_run_gateway
+
+    body = new_company(client, "agtrun")
+    org = body["organization"]["id"]
+    with SessionLocal() as db:
+        agent = db.query(Agent).filter(
+            Agent.organization_id == org, Agent.name == "AIGuardAgent"
+        ).first()
+        assert agent is not None
+        user = db.get(User, body["user"]["id"])
+        seen = {}
+
+        def spy(db, **kwargs):
+            seen.update(kwargs)
+            return real_run_gateway(db, **kwargs)
+
+        monkeypatch.setattr(orchestrator, "run_gateway", spy)
+        run = orchestrator.create_run(
+            db, user=user, instruction="Read ticket T-1001", agent_name=agent.id, environment="sandbox",
+        )
+        result = orchestrator.start_run(db, run)
+        assert result["state"] != FAILED, result
+        assert seen.get("agent_name") == agent.id
+        denials = [
+            e for e in db.query(AuditEvent).filter(
+                AuditEvent.organization_id == org,
+                AuditEvent.event_type == "gateway.decision",
+                AuditEvent.reason_code == "AGENT_NOT_FOUND",
+            ).all()
+            if e.actor_id == agent.id
+        ]
+        assert denials == [], "valid agent id must not be denied as AGENT_NOT_FOUND"
+
+
 def test_gateway_records_unexpected_handler_exception(client, monkeypatch):
     """Any handler exception becomes a failed governed request; it is never reported as success."""
     from app.database import SessionLocal

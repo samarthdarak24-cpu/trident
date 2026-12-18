@@ -39,10 +39,22 @@ def tool_invocations(db: DbSession, organization_id: str | None = None) -> dict:
 
 
 def _agent_by_name(db: DbSession, name: str, organization_id: str | None = None) -> Agent | None:
+    """Resolve an agent by display name first, then by id (e.g. "agt-support").
+
+    Agent runs persist the identifier the caller supplied, which may be an id
+    instead of a name; both must resolve to the same governed Agent so the
+    gateway never fails closed with AGENT_NOT_FOUND on a valid identity.
+    """
     query = db.query(Agent).filter(Agent.name == name)
     if organization_id:
         query = query.filter(Agent.organization_id == organization_id)
-    return query.first() or (db.get(Agent, name) if not organization_id else None)
+    found = query.first()
+    if found:
+        return found
+    agent = db.get(Agent, name)
+    if agent is not None and (organization_id is None or agent.organization_id == organization_id):
+        return agent
+    return None
 
 
 def _approval_for_request(db: DbSession, request_id: str) -> Approval | None:
