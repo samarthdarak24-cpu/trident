@@ -73,7 +73,7 @@ trident/
 │   ├── migrations/           # Alembic migrations
 │   ├── tests/                # Pytest backend & security regression suite
 │   ├── Dockerfile
-│   └── requirements.txt
+│   └── pyproject.toml        # backend dependencies (+ optional extras)
 ├── client/
 │   ├── src/
 │   │   ├── components/       # Shared layout, sidebar, UI primitives
@@ -105,7 +105,7 @@ Copy-Item .env.example .env
 # 1. Backend virtual environment & dependencies
 python -m venv .venv-agt
 .\.venv-agt\Scripts\Activate.ps1
-pip install -r backend\requirements.txt
+pip install -e "backend[dev]"
 
 # 2. Frontend dependencies
 npm --prefix client install
@@ -119,7 +119,7 @@ cp .env.example .env
 
 python3 -m venv .venv-agt
 source .venv-agt/bin/activate
-pip install -r backend/requirements.txt
+pip install -e "backend[dev]"
 
 npm --prefix client install
 ```

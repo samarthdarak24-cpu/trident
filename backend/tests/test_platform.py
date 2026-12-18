@@ -169,6 +169,45 @@ def test_ollama_health_requires_a_real_generation_probe(monkeypatch):
     assert missing["ok"] is False and missing["status"] == "disconnected"
 
 
+def test_ollama_health_probes_even_when_monotonic_is_below_ttl(monkeypatch):
+    """Freshly booted hosts (time.monotonic() < 120) must still run the probe.
+
+    Regression: a cache lookup defaulted the last-probe timestamp to 0.0, so
+    when monotonic() was smaller than the 120s TTL the first health check was
+    mistaken for a cache hit and reported connected_tested without ever
+    calling the model (observed on a fresh Linux CI runner).
+    """
+    from app import provider_manager
+
+    class _Resp:
+        status_code = 200
+
+        def __init__(self, payload):
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    posts = []
+    provider = provider_manager.OllamaProvider()
+    provider_manager.OllamaProvider._probe_cache.clear()
+    monkeypatch.setattr(
+        provider_manager.httpx, "get",
+        lambda url, timeout=None, headers=None: _Resp({"models": [{"name": "qwen3.5:4b"}]}),
+    )
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        posts.append(url)
+        return _Resp({"message": {"content": "OK"}, "prompt_eval_count": 1, "eval_count": 1})
+
+    monkeypatch.setattr(provider_manager.httpx, "post", fake_post)
+    monkeypatch.setattr(provider_manager.time, "monotonic", lambda: 30.0)
+
+    ok = provider.health_check("qwen3.5:4b")
+    assert ok["ok"] is True and ok["status"] == "connected_tested"
+    assert len(posts) == 1, "health_check answered from cache on a fresh-boot clock"
+
+
 def test_ollama_generate_plan_retries_invalid_json_once(monkeypatch):
     """Small local models get one corrective retry; usage accumulates both calls."""
     import json as _json

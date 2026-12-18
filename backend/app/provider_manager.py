@@ -402,7 +402,11 @@ class OllamaProvider(BaseProvider):
                     "detail": f"Ollama unavailable: {type(exc).__name__}"}
         # Real generation probe (briefly cached): "connected_tested" must mean
         # the installed model actually responds, not merely that it is listed.
-        if time.monotonic() - self._probe_cache.get(chosen, 0.0) < 120:
+        # NOTE: default 0.0 is NOT safe here — time.monotonic() is seconds since
+        # an arbitrary point (often boot), so on a freshly booted host (< 120s)
+        # a missing entry would look like a cache hit and skip the probe.
+        probed_at = self._probe_cache.get(chosen)
+        if probed_at is not None and time.monotonic() - probed_at < 120:
             return {"ok": True, "status": "connected_tested", "model": chosen,
                     "detail": "Local Ollama model responded to a live probe request.",
                     "local": True, "available_models": models}
