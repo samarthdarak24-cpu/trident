@@ -612,6 +612,62 @@ def report_payload(db: DbSession, organization_id: str | None = None) -> dict:
     }
 
 
+def repair_legacy_seed_metadata(db: DbSession) -> int:
+    """Repair metadata on demo rows created by older seed versions.
+
+    Older seeds attributed DENY/REQUIRE_APPROVAL rows to the ALLOW policy,
+    stored empty reasons, hashed a synthetic dict instead of the displayed
+    arguments, and gave a historical approval a TTL anchored to seed time.
+    Those inconsistencies are visible when a judge opens an audit row, so fix
+    them in place without touching any live request or audit-chain record.
+    Identification is by the deterministic legacy seed id patterns only.
+    Returns the number of rows repaired.
+    """
+    changed = 0
+    policy_by_code = {
+        "WITHIN_ASSIGNED_SCOPE": ("pol-readonly", 5, "Assigned read-only tool used within its scope."),
+        "BULK_EXPORT_PROHIBITED": ("pol-bulk-export", 2, "Bulk export (scope=all or count>50) is prohibited for demo agents."),
+        "FINANCE_APPROVAL_REQUIRED": ("pol-finance-approval", 4, "High-impact finance operations pause for human review."),
+        "TOOL_NOT_ASSIGNED": ("pol-unassigned", 3, "The agent is not assigned this protected tool."),
+    }
+    for req in db.query(ActionRequest).all():
+        legacy_monthly = re.fullmatch(r"req-\d+-\d+-(ALLOW|DENY|REQUIRE_APPROVAL)", req.id or "")
+        legacy_recent = re.fullmatch(r"INV_\d{6}", req.id or "")
+        if not (legacy_monthly or legacy_recent):
+            continue
+        meta = policy_by_code.get(req.reason_code)
+        if meta:
+            policy_id, version, rationale = meta
+            correct_hash = args_hash(req.arguments or {})
+            if (req.policy_id, req.policy_version, req.reason, req.arguments_hash) != (policy_id, version, rationale, correct_hash):
+                req.policy_id, req.policy_version = policy_id, version
+                req.reason = rationale
+                req.arguments_hash = correct_hash
+                # Keep any linked approval bound to the same arguments hash.
+                for approval in db.query(Approval).filter(Approval.action_request_id == req.id).all():
+                    approval.arguments_hash = correct_hash
+                    approval.policy_id, approval.policy_version = policy_id, version
+                changed += 1
+    # Repair the one legacy seeded approval whose expiry was anchored to seed
+    # time (2026-04 request, 2026-12 expiry) instead of the request timestamp.
+    for approval in db.query(Approval).all():
+        if not re.fullmatch(r"INV_\d{6}", approval.action_request_id or ""):
+            continue
+        try:
+            created_dt = datetime.fromisoformat(approval.created_at.replace("Z", "+00:00"))
+            expires_dt = datetime.fromisoformat(approval.expires_at.replace("Z", "+00:00"))
+        except (ValueError, AttributeError):
+            continue
+        if expires_dt - created_dt > timedelta(hours=1):
+            approval.expires_at = (created_dt + timedelta(minutes=15)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+            if expires_dt > datetime.now(timezone.utc) and approval.status == "pending":
+                approval.status = "expired"
+            changed += 1
+    if changed:
+        db.commit()
+    return changed
+
+
 def ensure_agent_workspace(db: DbSession) -> bool:
     """Idempotently add the workspace tools, identity and scoped policies.
 
@@ -733,6 +789,14 @@ def seed_database(db: DbSession) -> bool:
         db.add(Policy(id=policy_id, organization_id="org-1", name=name, effect=effect, reason_code=reason, rationale=rationale, version=version, is_enabled=True, updated_at=created, update_note="Seeded core rule"))
         db.add(PolicyVersion(policy_id=policy_id, version=version, name=name, effect=effect, reason_code=reason, rationale=rationale, is_enabled=True, at=created, by="seed"))
     db.flush()
+    # Every seeded decision must carry the same policy/rationale tuple the live
+    # evaluator would produce for that reason code. A DENY row attributed to the
+    # ALLOW policy (or an empty "Why") undermines the audit story in a demo.
+    seed_policy = {
+        "ALLOW": ("pol-readonly", 5, "Assigned read-only tool used within its scope."),
+        "DENY": ("pol-bulk-export", 2, "Bulk export (scope=all or count>50) is prohibited for demo agents."),
+        "REQUIRE_APPROVAL": ("pol-finance-approval", 4, "High-impact finance operations pause for human review."),
+    }
     months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"]
     plan = [[36, 12, 22], [52, 14, 20], [40, 10, 18], [44, 16, 21], [56, 13, 19], [60, 18, 24], [42, 12, 20], [38, 11, 17]]
     for mi, (allow, approval, deny) in enumerate(plan):
@@ -742,12 +806,14 @@ def seed_database(db: DbSession) -> bool:
                 tool = "update_credit_limit" if decision == "REQUIRE_APPROVAL" else ("export_customer_records" if decision == "DENY" else "get_ticket")
                 if decision == "REQUIRE_APPROVAL":
                     agent_id, agent_name = "agt-finance", "FinanceBot"
+                policy_id, policy_version, rationale = seed_policy[decision]
+                reason_code = {"ALLOW": "WITHIN_ASSIGNED_SCOPE", "DENY": "BULK_EXPORT_PROHIBITED"}.get(decision, "FINANCE_APPROVAL_REQUIRED")
+                seeded_args = {}
                 db.add(ActionRequest(
                     id=f"req-{mi}-{i}-{decision}", organization_id="org-1", agent_id=agent_id,
-                    agent_name=agent_name, tool_name=tool, arguments={}, arguments_preview={},
-                    arguments_hash=args_hash({"seed": f"{mi}-{i}"}), decision=decision,
-                    reason_code={"ALLOW": "WITHIN_ASSIGNED_SCOPE", "DENY": "BULK_EXPORT_PROHIBITED"}.get(decision, "FINANCE_APPROVAL_REQUIRED"),
-                    reason="", policy_id="pol-readonly", policy_version=5,
+                    agent_name=agent_name, tool_name=tool, arguments=seeded_args, arguments_preview=seeded_args,
+                    arguments_hash=args_hash(seeded_args), decision=decision,
+                    reason_code=reason_code, reason=rationale, policy_id=policy_id, policy_version=policy_version,
                     status={"ALLOW": "succeeded", "DENY": "denied"}.get(decision, "awaiting_approval"),
                     month=months[mi], created_at=datetime(2026, mi + 1, 10, 10, i % 50, tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
                 ))
@@ -758,28 +824,43 @@ def seed_database(db: DbSession) -> bool:
         ("agt-support", "SupportBot", "search_customer", "ALLOW", "WITHIN_ASSIGNED_SCOPE", "succeeded", {"query": "Acme"}),
         ("agt-ops", "OpsBot", "delete_user", "DENY", "TOOL_NOT_ASSIGNED", "denied", {"user_id": "U-22"}),
     ]
+    recent_policy = {
+        "WITHIN_ASSIGNED_SCOPE": ("pol-readonly", 5, "Assigned read-only tool used within its scope."),
+        "BULK_EXPORT_PROHIBITED": ("pol-bulk-export", 2, "Bulk export (scope=all or count>50) is prohibited for demo agents."),
+        "FINANCE_APPROVAL_REQUIRED": ("pol-finance-approval", 4, "High-impact finance operations pause for human review."),
+        "TOOL_NOT_ASSIGNED": ("pol-unassigned", 3, "OpsBot is not assigned the delete_user tool."),
+    }
     recent_models = []
     for i, (agent_id, agent_name, tool, decision, reason_code, status, arguments) in enumerate(recent):
+        # The awaiting-approval example is deliberately fresh so it is a real,
+        # demoable pending item rather than a years-old request with a TTL that
+        # expires at seed time. The rest are historical trend rows.
+        created = (now() if status == "awaiting_approval" else
+                   datetime(2026, 4, 17 - i, 15, 45, tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"))
+        policy_id, policy_version, rationale = recent_policy[reason_code]
         request = ActionRequest(
             id=f"INV_0000{76 - i}", organization_id="org-1", agent_id=agent_id,
             agent_name=agent_name, tool_name=tool, arguments=arguments,
             arguments_preview=arguments, arguments_hash=args_hash(arguments),
-            decision=decision, reason_code=reason_code, reason="", policy_id="pol-readonly",
-            policy_version=5, status=status,
-            created_at=datetime(2026, 4, 17 - i, 15, 45, tzinfo=timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            decision=decision, reason_code=reason_code, reason=rationale,
+            policy_id=policy_id, policy_version=policy_version, status=status,
+            created_at=created,
         )
         db.add(request)
         recent_models.append(request)
     db.flush()
     pending = [r for r in recent_models if r.status == "awaiting_approval"]
     for request in pending:
+        created_dt = datetime.fromisoformat(request.created_at.replace("Z", "+00:00"))
         db.add(Approval(
             organization_id="org-1", action_request_id=request.id, agent_id=request.agent_id,
             agent_name=request.agent_name, tool_name=request.tool_name, arguments=request.arguments,
             arguments_preview=request.arguments_preview, arguments_hash=request.arguments_hash,
             status="pending", reason_code=request.reason_code, policy_id=request.policy_id,
             policy_version=request.policy_version, risk="high",
-            expires_at=(datetime.now(timezone.utc) + timedelta(minutes=14)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            # TTL derives from the request timestamp, not "now", so the record
+            # stays internally coherent (no April request expiring in December).
+            expires_at=(created_dt + timedelta(minutes=15)).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             created_at=request.created_at,
         ))
     db.flush()

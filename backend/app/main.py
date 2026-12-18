@@ -18,7 +18,10 @@ from app.core.config import settings
 from app.core.exceptions import ApiError, api_error_handler
 from app.core.security import ROLES, cleanup_expired_sessions  # noqa: F401  (documents the role set at import time)
 from app.database import SessionLocal, init_db
-from app.services import expire_stale_approvals, ensure_agent_workspace, ensure_org_agent, seed_database
+from app.services import (
+    ensure_agent_workspace, ensure_org_agent, expire_stale_approvals,
+    repair_legacy_seed_metadata, seed_database,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("aiguard")
@@ -35,6 +38,10 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         seeded = seed_database(db)
+        # Existing databases were seeded by older versions with inconsistent
+        # policy attribution, reasons and hashes. Repair those demo rows in
+        # place; live records and the audit hash chain are untouched.
+        repair_legacy_seed_metadata(db)
         ensure_langgraph_agent(db)
         ensure_agent_workspace(db)
         # Idempotently guarantee every organization has the governed agent needed

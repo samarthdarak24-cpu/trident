@@ -29,6 +29,59 @@ def _login_demo_admin(client):
     return r.json()["user"]
 
 
+def test_seeded_decisions_have_coherent_policy_reason_and_hash(client):
+    """Seeded demo rows must not show a DENY attributed to the ALLOW policy."""
+    from app.audit import args_hash
+    from app.database import SessionLocal
+    from app.models import ActionRequest
+
+    expected = {
+        "WITHIN_ASSIGNED_SCOPE": ("pol-readonly", 5),
+        "BULK_EXPORT_PROHIBITED": ("pol-bulk-export", 2),
+        "FINANCE_APPROVAL_REQUIRED": ("pol-finance-approval", 4),
+        "TOOL_NOT_ASSIGNED": ("pol-unassigned", 3),
+    }
+    with SessionLocal() as db:
+        rows = db.query(ActionRequest).filter(
+            ActionRequest.id.like("req-%-%-ALLOW") |
+            ActionRequest.id.like("req-%-%-DENY") |
+            ActionRequest.id.like("req-%-%-REQUIRE_APPROVAL") |
+            ActionRequest.id.like("INV_%")
+        ).all()
+        assert len(rows) > 100
+        for row in rows:
+            policy_id, version = expected[row.reason_code]
+            assert row.policy_id == policy_id, (row.id, row.reason_code, row.policy_id)
+            assert row.policy_version == version
+            assert len(row.reason or "") > 10, (row.id, "empty reason")
+            assert row.arguments_hash == args_hash(row.arguments or {}), row.id
+
+
+def test_repair_legacy_seed_metadata_is_idempotent(client):
+    """An older demo row is repaired in place, and a second pass is a no-op."""
+    from app.audit import args_hash
+    from app.database import SessionLocal
+    from app.models import ActionRequest, Approval
+    from app.services import repair_legacy_seed_metadata
+
+    with SessionLocal() as db:
+        target = db.query(ActionRequest).filter(ActionRequest.id.like("INV_%")).first()
+        assert target is not None
+        target.policy_id, target.policy_version, target.reason = "pol-readonly", 5, ""
+        target.arguments_hash = "0" * 64
+        approval = db.query(Approval).filter(Approval.action_request_id == target.id).first()
+        if approval:
+            approval.expires_at = "2026-12-31T00:00:00.000Z"
+        db.commit()
+
+        assert repair_legacy_seed_metadata(db) >= 1
+        db.refresh(target)
+        assert target.policy_id != "pol-readonly" or target.reason_code == "WITHIN_ASSIGNED_SCOPE"
+        assert target.arguments_hash == args_hash(target.arguments or {})
+        assert len(target.reason) > 10
+        assert repair_legacy_seed_metadata(db) == 0  # idempotent
+
+
 def test_seed_operations_are_idempotent(client):
     from app.database import SessionLocal
     from app.models import Agent, Policy, ToolDefinition, User
