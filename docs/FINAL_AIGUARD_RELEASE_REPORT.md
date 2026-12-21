@@ -62,6 +62,14 @@ Authenticated with the demo admin role; all data synthetic.
 `SECURITY_REGRESSION_REPORT.md`, `RENDER_DEPLOYMENT_REPORT.md`,
 `FINAL_AIGUARD_RELEASE_REPORT.md`.
 
+## Live browser walkthrough and final fix
+All 16 live routes were walked in a real browser with no console errors; the full
+14-scenario lab was run live (`14/14 passed`, `run-1e6d7eb5`). One display defect
+was found and fixed at source: the "Best agent" card showed `0` because
+`StatCard` coerced a textual agent name through `CountUp` (`5152ce3`). The live
+card now shows `SupportBot`. Full evidence in `docs/RENDER_DEPLOYMENT_REPORT.md`
+and `docs/REPORTS_METRIC_RECONCILIATION.md`.
+
 ## Honest limitations
 - Render free-tier cold starts are real; the first request after inactivity can
   take tens of seconds. Safe GET retries with bounded backoff are implemented but

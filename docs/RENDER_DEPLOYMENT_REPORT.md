@@ -135,3 +135,44 @@ Persisted steps carried `request_id`/`execution_id` (`exe-3b7e4ef0`,
 (`{"deleted":"thr-ccbc317a"}`). Live runs use the `openrouter/openrouter/free`
 provider path; the deterministic LangGraph path is covered by CI run
 `50757534371` and the two guard tests.
+
+## Live browser walkthrough of every page (2026-12-21, after `f4caecd`)
+Used a real browser against `https://aiguard-web-gw5v.onrender.com/app`, signed in
+with the demo Security Admin, and walked all 16 routes: `/app`, `runs`, `gateway`,
+`policies`, `approvals`, `tools`, `audit`, `tests`, `workspace`, `reports`,
+`agents`, `providers`, `connectors`, `integrations`, `users`, `settings`.
+Every page rendered real backend data; `agent-browser errors` was empty on every
+page. Short first-load "Loading…" states are Render cold starts / bounded GET
+retries, and resolved on all routes.
+
+- Security Test Lab: clicked **Run all scenarios** →
+  `14/14 checks passed in 25596 ms`, persisted as `run-1e6d7eb5`, 100% pass rate.
+  `sc-approval-tamper` and `sc-tamper` both observed `TAMPER DETECTED`; `sc-allow`
+  `ALLOW` (+1 invocation), `sc-unassigned` `DENY` (0 unchanged), `sc-approval`
+  `REQUIRE APPROVAL` (0 unchanged). Older `13/13` / `1/1` / `0/1` rows in the
+  persisted-history table are pre-fix historical runs, correctly kept.
+- Agent Registry: server-side ranking showed `SupportBot 397 allowed / 458 calls`,
+  `AIGuardAgent 43`, `WorkspaceBot 32` — no more 200-row client ranking.
+- Connector Centre: Slack shows the canonical NOT IMPLEMENTED detail, has **no
+  Configure button**, and "Test connection" returns
+  `slack: NOT IMPLEMENTED: no Slack adapter exists in this codebase; placeholder row only, never connected.`
+- Integration Overview: sandbox-transfer adapter card with the permanent
+  `SANDBOX SIMULATION — NO REAL MONEY TRANSFERRED.` label.
+- Workspace: updated demo prompts incl. `Simulate sandbox transfer`; live model
+  `openrouter/openrouter/free`.
+- Reports / Audit / Gateway / Overview all showed mutually consistent figures,
+  confirmed by API: `evaluated 993` = `ALLOW 480 + DENY 336 + REQUIRE_APPROVAL 177`,
+  `verification.ok true`, `count 2594 == audit_total == dashboard.auditEvents`,
+  `agents/statistics totalCalls 993, denied 336, bestAgent SupportBot 397`.
+
+### One real live defect found and fixed
+The "Best agent" stat card displayed **`0`** while its subtitle correctly read
+"397 allowed / 458 total calls". `StatCard` (`client/src/components/ui.jsx`) sent
+every value through `CountUp`, which coerces with `Number(value) || 0`, so the
+textual agent name became `0`. Fix in commit `5152ce3`: `StatCard` uses `CountUp`
+only for numeric values and renders textual values verbatim. Verified after the
+Render deploy `dep-dckec1s9v7es73bi4o60`: live card now shows
+`Most allowed / SupportBot / Best agent / 397 allowed / 458 total calls`.
+Regression sweep on `/app`, `/app/gateway`, `/app/reports`, `/app/tests`
+confirmed every numeric card still renders correctly with no console errors.
+`docs/REPORTS_METRIC_RECONCILIATION.md` records the root cause.
