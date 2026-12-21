@@ -66,7 +66,9 @@ Authenticated with the demo admin role; all data synthetic.
 - Render free-tier cold starts are real; the first request after inactivity can
   take tens of seconds. Safe GET retries with bounded backoff are implemented but
   this is not zero-downtime hosting.
-- No Render API key was available in the agent environment; deploy status comes
-  from Render-created GitHub deployment records and observed live endpoints.
+- Deploy status and logs were confirmed directly through the authenticated
+  Render CLI (`render deploys list`, `render logs`) plus Render-created GitHub
+  deployment records; no error-level or 5xx logs occurred after the final
+  deploy. Details in `docs/RENDER_DEPLOYMENT_REPORT.md`.
 - No policy was weakened; Slack remains explicitly not implemented; no real money,
   email, or production customer data was used.
