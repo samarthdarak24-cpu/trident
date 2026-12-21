@@ -59,6 +59,11 @@ def _customer_records(tool_results: list[dict]) -> list[dict]:
     for item in tool_results:
         result = item.get("result") or {}
         if item.get("tool") == "get_customer_details" and result.get("customer_id"):
+            # A "not found" lookup is not a customer fact. Never let an unknown
+            # legacy ID (for example C-101) displace a real synthetic CRM record
+            # in conversation memory.
+            if result.get("found") is False or not result.get("name"):
+                continue
             records.append({
                 "customer_id": result.get("customer_id"), "name": result.get("name"),
                 "email": result.get("email"), "phone": result.get("phone"),
@@ -123,7 +128,10 @@ def follow_up_answer(task: str, messages: list[dict]) -> str | None:
         return None
     low = (task or "").lower()
     customers = _customer_records(tool_results)
-    customer = customers[-1] if customers else None
+    # Prefer the richest grounded record (a detail lookup) over a bare search
+    # match, so answers never depend on dictionary insertion order.
+    detailed = [c for c in customers if c.get("email") or c.get("credit_limit") is not None]
+    customer = (detailed or customers)[-1] if customers else None
     transfer = _last_transfer(tool_results)
     ticket = _last_ticket(tool_results)
 

@@ -31,6 +31,11 @@ MAX_STEPS = 4
 
 # ---------------------------------------------------------------- planning
 _PLAN_SPLIT = re.compile(r"\s*(?:,|;|\bthen\b|\band then\b|\bafter that\b|\band\b)\s*", re.I)
+# The synthetic CRM serves CUST-QA-* records; legacy C-\d+ IDs are still accepted
+# for the finance-policy demos but must never be substituted for a CRM lookup.
+_CUSTOMER_ID = re.compile(r"\b(?:CUST-[A-Z]+-\d+|C-\d+)\b", re.I)
+_SYNTHETIC_CUSTOMER_ID = "CUST-QA-1001"
+_SYNTHETIC_CUSTOMER_NAME = "Aarav"
 
 
 def _match_clause(clause: str) -> dict | None:
@@ -101,10 +106,10 @@ def _match_clause(clause: str) -> dict | None:
             "rationale": "The clause asks to read an external document; its contents are untrusted data.",
         }
     if re.search(r"\b(details?|profile|record)\b", text) and re.search(r"\b(customer|client)\b", text):
-        customer = re.search(r"\bC-\d+\b", clause, re.I)
+        customer = _CUSTOMER_ID.search(clause)
         return {
             "tool": "get_customer_details",
-            "args": {"customer_id": customer.group(0) if customer else "C-101"},
+            "args": {"customer_id": customer.group(0) if customer else _SYNTHETIC_CUSTOMER_ID},
             "rationale": "The clause asks for permitted customer details.",
         }
     if re.search(r"\b(customer|client|search|lookup|find)\b", text):
@@ -113,11 +118,14 @@ def _match_clause(clause: str) -> dict | None:
             query = re.search(r"(?:search|find|lookup|look up|for)\s+(?:customer|client)?\s*([A-Za-z][\w .&'-]{1,30})", clause, re.I)
         if not query:
             query = re.search(r"(?:customer|client)\s+([A-Za-z][\w-]{1,30})", clause, re.I)
-        value = query.group(1) if query else "Acme"
-        value = re.split(r"\b(?:in|from|with|to|and)\b", value, maxsplit=1, flags=re.I)[0].strip(" .'\"")
+        value = query.group(1) if query else _SYNTHETIC_CUSTOMER_NAME
+        value = re.split(r"\b(?:in|from|with|to|and|using)\b", value, maxsplit=1, flags=re.I)[0].strip(" .'\"")
+        # Strip phrasing such as "for customer Aarav" down to the actual query,
+        # otherwise the synthetic CRM receives the whole clause and finds nothing.
+        value = re.sub(r"^(?:(?:for|the|a|an|customer|client|named|called|about)\s+)+", "", value, flags=re.I).strip(" .'\"")
         return {
             "tool": "search_customer",
-            "args": {"query": value or "Acme"},
+            "args": {"query": value or _SYNTHETIC_CUSTOMER_NAME},
             "rationale": "The clause asks to look up a customer.",
         }
     return None
@@ -339,12 +347,12 @@ class LangGraphAdapter:
 
         @tool
         def search_customer(query: str) -> str:
-            """Search customers by name or region (for example Acme)."""
+            """Search the synthetic CRM by name or region (for example Aarav)."""
             return govern("search_customer", {"query": query})
 
         @tool
         def get_customer_details(customer_id: str) -> str:
-            """Retrieve permitted details for one customer (for example C-101)."""
+            """Retrieve permitted details for one synthetic customer (for example CUST-QA-1001)."""
             return govern("get_customer_details", {"customer_id": customer_id})
 
         @tool

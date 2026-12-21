@@ -9,7 +9,12 @@ from pathlib import Path
 os.environ["AIGUARD_ENV"] = "test"
 os.environ["ALLOW_DEMO_LOGIN"] = "true"
 _DB = Path(tempfile.gettempdir()) / f"aiguard-pytest-repair-{os.getpid()}.db"
-os.environ.setdefault("DATABASE_URL", f"sqlite:///{_DB.as_posix()}")
+for suffix in ("", "-wal", "-shm"):
+    Path(str(_DB) + suffix).unlink(missing_ok=True)
+# Unconditional: other test modules may set DATABASE_URL first at collection
+# time (test_api.py does). Sharing their database makes this suite depend on
+# collection order and on another module's workspace history.
+os.environ["DATABASE_URL"] = f"sqlite:///{_DB.as_posix()}"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -374,3 +379,33 @@ def test_slack_capability_is_consistent_everywhere(admin):
     assert tested.json()["ok"] is False and tested.json()["detail"] == SLACK_NOT_IMPLEMENTED_DETAIL
     integrations = admin.get(f"{API}/integrations").json()
     assert integrations["capabilities"]["slack"]["implemented"] is False
+
+
+# ------------------------------------- BUG 4 (CI): deterministic LangGraph planner
+def test_langgraph_planner_uses_synthetic_crm_ids():
+    """The LangGraph deterministic planner must not substitute legacy C-101."""
+    from app.ai_agents.langgraph_adapter import _match_clause, plan_task
+
+    step = _match_clause("Get customer details for CUST-QA-1001")
+    assert step["tool"] == "get_customer_details"
+    assert step["args"] == {"customer_id": "CUST-QA-1001"}
+    assert _match_clause("Search for customer Aarav")["args"]["query"] == "Aarav"
+    assert plan_task("Get customer details for CUST-QA-1001")[0]["args"]["customer_id"] == "CUST-QA-1001"
+
+
+def test_failed_customer_lookup_never_becomes_memory():
+    """A `found: False` result must never answer a follow-up as a customer fact."""
+    from app.agent_runtime.conversation import follow_up_answer
+
+    history = [
+        {"role": "assistant", "content": "", "steps": [
+            {"tool": "search_customer", "arguments": {"query": "Aarav"}, "result": {
+                "matches": [{"customer_id": "CUST-QA-1001", "name": "Aarav Mehta"}]}},
+        ]},
+        {"role": "assistant", "content": "", "steps": [
+            {"tool": "get_customer_details", "arguments": {"customer_id": "C-101"}, "result": {
+                "customer_id": "C-101", "found": False, "error": "No synthetic customer found with ID C-101."}},
+        ]},
+    ]
+    answer = follow_up_answer("What was the customer's ID?", history)
+    assert answer and "CUST-QA-1001" in answer and "C-101" not in answer
