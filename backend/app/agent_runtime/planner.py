@@ -38,11 +38,30 @@ def _schema_defaults(name: str, clause: str, organization_id: str | None = None)
         match = re.search(r"\bT-\d+\b", clause, re.I)
         return {"ticket_id": match.group(0) if match else "T-1001"}
     if name == "search_customer":
-        match = re.search(r"(?:for|search|find|lookup)\s+([\w .&'-]{2,40})", clause, re.I)
-        return {"query": (match.group(1) if match else "Acme").strip()}
+        match = re.search(r"(?:search|find|lookup|look\s+up|for)\s+(?:the\s+)?(?:customer\s+|client\s+)?([\w .&'-]{2,40})", clause, re.I)
+        query = (match.group(1) if match else clause).strip(" .'\"")
+        return {"query": query or "Aarav"}
     if name == "get_customer_details":
-        match = re.search(r"\bC-\d+\b", clause, re.I)
-        return {"customer_id": match.group(0) if match else "C-101"}
+        match = re.search(r"\b(?:CUST-[A-Z]+-\d+|C-\d+)\b", clause, re.I)
+        return {"customer_id": match.group(0) if match else "CUST-QA-1001"}
+    if name == "simulate_sandbox_transfer":
+        amount = re.search(r"(?:₹|rs\.?\s*|inr\s*)?([\d,]+(?:\.\d{1,2})?)", clause, re.I)
+        rupees = 0.0
+        if amount:
+            try:
+                rupees = float(amount.group(1).replace(",", ""))
+            except ValueError:
+                rupees = 0.0
+        from_match = re.search(r"\b(DEMO-ACC-\d+)\b", clause, re.I)
+        accounts = re.findall(r"\b(DEMO-ACC-\d+)\b", clause, re.I)
+        return {
+            "from_account": (accounts[0] if accounts else (from_match.group(1) if from_match else "DEMO-ACC-1001")).upper(),
+            "to_account": (accounts[1] if len(accounts) > 1 else "DEMO-ACC-1002").upper(),
+            "amount_paise": int(round(rupees * 100)),
+            "currency": "INR",
+            "idempotency_key": "sandbox-" + str(abs(hash(clause)) % 10**10),
+            "reference": clause[:120],
+        }
     if name == "send_email":
         address = re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", clause)
         return {"to": address.group(0) if address else "", "subject": "AIGuard task", "body": clause[:500]}
@@ -96,6 +115,11 @@ _TOOL_HINTS: dict[str, tuple[str, ...]] = {
     "get_ticket": (r"\bticket\b", r"\bsupport\b"),
     "search_customer": (r"\bcustomer\b", r"\bclient\b", r"\bsearch\b"),
     "get_customer_details": (r"\bcustomer\b.*\b(details?|profile|record)\b",),
+    "simulate_sandbox_transfer": (
+        r"\b(sandbox|simulat\w*|demo)\b.*\b(transfer|payment|transaction)\b",
+        r"\btransfer\b.*\b(sandbox|demo|simulat\w*)\b",
+        r"\bsimulate_sandbox_transfer\b",
+    ),
     "send_email": (r"\b(email|e-mail|send|notify)\b",),
     "export_customers": (r"\bexport\b", r"\bdownload\b"),
     "read_external_document": (r"\b(document|doc)\b",),
@@ -146,6 +170,12 @@ def _local_plan(instruction: str, available: list[str], organization_id: str | N
         chosen = None
         if previous_tool == "gmail_create_draft" and re.search(r"\bsend\b", raw_clause, re.I) and "gmail_send_message" in available:
             chosen = "gmail_send_message"
+        # An explicit synthetic-CRM customer ID means a details lookup, not a
+        # generic name search (both tools match the word "customer").
+        if not chosen and "get_customer_details" in available and re.search(
+            r"\b(?:CUST-[A-Z]+-\d+|C-\d+)\b", raw_clause, re.I
+        ):
+            chosen = "get_customer_details"
         # Explicit tool name in the instruction wins (needed for dynamic MCP/Gmail tools).
         for tool_name in available:
             if re.search(rf"\b{re.escape(tool_name)}\b", raw_clause, re.I):
@@ -260,12 +290,15 @@ def validate_plan(plan: dict, available: list[str], organization_id: str | None 
             "requires_approval": bool(spec and spec.risk in ("high", "critical")) or bool(step.get("requires_approval")),
             "reason": str(step.get("reason") or "")[:600],
         })
-    return {
+    result = {
         "task": str(plan.get("task", ""))[:1000],
         "steps": clean_steps,
         "notes": str(plan.get("notes", ""))[:1000],
         "planner": plan.get("planner", "unknown"),
     }
+    if isinstance(plan.get("planner_metrics"), dict):
+        result["planner_metrics"] = plan["planner_metrics"]
+    return result
 
 
 def build_plan(db, *, run, instruction: str, available: list[str], context: dict | None, model_mode: str,
@@ -298,15 +331,28 @@ def build_plan(db, *, run, instruction: str, available: list[str], context: dict
             run.ai_model = result.model
             run.model_mode = result.provider
             run.provider_mode = result.mode
-            validated = validate_plan({**result.plan, "planner": result.provider}, available,
-                                      organization_id, instruction=instruction)
+            metrics = {
+                "latency_ms": int(getattr(result, "latency_ms", 0) or 0),
+                "attempts": int(getattr(result, "attempts", 1) or 1),
+                "repair_attempts": int(getattr(result, "repair_attempts", 0) or 0),
+            }
+            validated = validate_plan(
+                {**result.plan, "planner": result.provider, "planner_metrics": metrics},
+                available, organization_id, instruction=instruction,
+            )
             accumulate_run_usage(run, phase="plan", provider=result.provider, model=result.model, usage=result.usage)
             record_usage(db, organization_id=run.organization_id, provider=result.provider, model=result.model,
                          usage=result.usage, run_id=getattr(run, "id", None))
             emit_event(db, run=run, event_type=NOTE,
-                       data={"note": f"Live plan from {result.provider} model {result.model} ({result.mode})"})
+                       data={"note": (
+                           f"Live plan from {result.provider} model {result.model} ({result.mode}); "
+                           f"latency {metrics['latency_ms']} ms, attempts {metrics['attempts']} "
+                           f"(repairs {metrics['repair_attempts']})"
+                       )})
             run.plan = validated
-            emit_event(db, run=run, event_type="PLAN_CREATED", data={"steps": validated["steps"], "planner": validated["planner"]})
+            emit_event(db, run=run, event_type="PLAN_CREATED", data={
+                "steps": validated["steps"], "planner": validated["planner"], "metrics": metrics,
+            })
             return validated
         except Exception as exc:
             run.ai_provider = None
@@ -316,16 +362,23 @@ def build_plan(db, *, run, instruction: str, available: list[str], context: dict
             emit_event(db, run=run, event_type=NOTE,
                        data={"note": f"{provider_name} planning failed: {type(exc).__name__}: {exc}; using labelled local fallback."})
             planner_name = "sandbox-fallback"
+            fallback_error = f"{type(exc).__name__}: {exc}"
     else:
         planner_name = "sandbox"
+        fallback_error = ""
         run.model_mode = "sandbox"
         run.provider_mode = "sandbox"
         if settings.environment != "test":
             emit_event(db, run=run, event_type=NOTE,
                        data={"note": "No live AI provider selection is active; the labelled local sandbox planner is used."})
 
+    local = _local_plan(instruction, available, organization_id)
+    if fallback_error:
+        # Keep the real provider failure visible in the plan notes so the run
+        # (and the UI) can report a clear error instead of a generic empty plan.
+        local["notes"] = (local.get("notes", "") + f" Live planner error: {fallback_error}"[:500]).strip()[:1000]
     validated = validate_plan(
-        {**_local_plan(instruction, available, organization_id), "planner": planner_name},
+        {**local, "planner": planner_name},
         available, organization_id, instruction=instruction,
     )
     run.plan = validated

@@ -74,6 +74,14 @@ def create_agent(body: AgentIn, user: User = Depends(require_roles("admin")), db
     return agent_dict(agent)
 
 
+@router.get("/agents/statistics")
+def agent_statistics_endpoint(user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
+    """Authoritative per-agent statistics computed server-side over all requests."""
+    from app.services import agent_statistics
+
+    return agent_statistics(db, org_id(user))
+
+
 @router.get("/agents/{agent_id}")
 def get_agent(agent_id: str, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     return agent_dict(_owned_agent(db, agent_id, user))

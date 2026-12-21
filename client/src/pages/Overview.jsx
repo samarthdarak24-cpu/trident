@@ -253,7 +253,7 @@ function DecisionDonut({ allowed, review, denied, pending }) {
 export default function Overview() {
   const { user } = useAuth();
   const role = user?.role || 'admin';
-  const { data, err, loading } = useLoad(() => Promise.all([
+  const { data, err, loading, reload } = useLoad(() => Promise.all([
     api.summary(), api.trends(), api.agents(), api.requests(), api.approvals(), api.policies(),
   ]).then(([summary, trends, agents, reqs, approvals, policies]) => ({ summary, trends, agents, reqs: reqs.items || [], approvals, policies })));
   const [q, setQ] = useState('');
@@ -266,7 +266,7 @@ export default function Overview() {
   const filterCounts = useMemo(() => ({ ALL: reqs.length, ALLOW: reqs.filter((r) => r.decision === 'ALLOW').length, DENY: reqs.filter((r) => r.decision === 'DENY').length, REQUIRE_APPROVAL: reqs.filter((r) => r.decision === 'REQUIRE_APPROVAL').length }), [reqs]);
 
   if (loading && !data) return <Page><Loading text="Getting your security overview ready…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   const summary = data.summary;
   const pending = summary.pendingApprovals;

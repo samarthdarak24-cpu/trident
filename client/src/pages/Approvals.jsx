@@ -80,8 +80,8 @@ export default function Approvals() {
     finally { setBusy(false); }
   };
 
-  if (loading && !data) return <Page><Loading text="Loading the approval inbox…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (loading && !data) return <Page><Loading text="Loading approvals waiting for a human decision…" /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   return (<Page>
     <PageHeader icon={Hourglass} title="Approval Centre" toneName="amber"

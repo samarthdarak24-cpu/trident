@@ -176,7 +176,13 @@ def verify_events(events: Iterable) -> dict:
     return {"ok": True, "count": len(items), "head": previous}
 
 
-def verify_chain(db: DbSession, organization_id: str) -> dict:
+def audit_snapshot(db: DbSession, organization_id: str) -> dict:
+    """Single authoritative view of one tenant's audit chain.
+
+    Every consumer (dashboard, reports, integrations, audit verify/export) reads
+    counts and verification from THIS one snapshot query so the numbers can never
+    disagree with each other.
+    """
     events = (
         db.query(AuditEvent)
         .filter(AuditEvent.organization_id == organization_id)
@@ -184,11 +190,30 @@ def verify_chain(db: DbSession, organization_id: str) -> dict:
         .all()
     )
     result = verify_events(events)
+    total = len(events)
     return {
         **result,
-        "checked": len(events),
+        "total": total,
+        "checked": total,
+        "verified_count": total if result.get("ok") else (result.get("index") if isinstance(result.get("index"), int) else 0),
         "checked_range": [events[0].sequence_number, events[-1].sequence_number] if events else None,
+        "first_event_at": events[0].created_at if events else None,
+        "last_event_at": events[-1].created_at if events else None,
         "verified_at": now(),
+    }
+
+
+def verify_chain(db: DbSession, organization_id: str) -> dict:
+    snapshot = audit_snapshot(db, organization_id)
+    return {
+        "ok": snapshot["ok"],
+        **({"at": snapshot["at"], "index": snapshot["index"], "event_id": snapshot["event_id"], "reason": snapshot["reason"]} if not snapshot["ok"] else {}),
+        "count": snapshot["total"],
+        "head": snapshot.get("head"),
+        "checked": snapshot["total"],
+        "verified_count": snapshot["verified_count"],
+        "checked_range": snapshot["checked_range"],
+        "verified_at": snapshot["verified_at"],
     }
 
 

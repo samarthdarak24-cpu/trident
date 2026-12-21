@@ -90,7 +90,7 @@ export default function Reports() {
   ].filter(([k]) => data.approvals?.[k] != null) : [];
 
   if (loading && !data) return <Page><Loading text="Building the evidence report…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
   if (!data) return <Page><Empty icon={FileBarChart} title="No report available" sub="The server returned no summary payload." /></Page>;
 
   return (<Page>

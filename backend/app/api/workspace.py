@@ -207,11 +207,25 @@ def delete_thread(thread_id: str, user: User = Depends(require_roles("admin")), 
 
 
 def _execute_gateway_plan(db: DbSession, thread: AgentThread, steps_plan: list[dict], *, mode: str, provider: str | None, model: str | None) -> dict:
+    from app.tools.registry import get_tool
+
     executed: list[dict] = []
     for item in steps_plan:
         tool_name = str(item.get("tool") or "").strip()
         args = item.get("arguments") or {}
-        if not tool_name:
+        if not tool_name or tool_name.lower() in ("none", "null", "n/a"):
+            continue
+        # Never send an unregistered/fabricated tool to the gateway from a model
+        # plan; record the rejection honestly instead of executing anything.
+        if not get_tool(tool_name, thread.organization_id):
+            executed.append({
+                "tool": tool_name, "arguments": args, "decision": "ERROR",
+                "reason": "The model proposed an unregistered tool; nothing was executed.",
+                "reason_code": "UNREGISTERED_TOOL", "request_id": None,
+                "audit_event_ids": [], "result": None,
+                "error": "unregistered tool", "duration_ms": 0,
+                "note": item.get("reason", ""),
+            })
             continue
         out = run_gateway(
             db, agent_name=thread.agent_name, tool_name=tool_name, args=args,
@@ -232,6 +246,7 @@ def _execute_gateway_plan(db: DbSession, thread: AgentThread, steps_plan: list[d
             "policy_id": dec.get("policy_id"),
             "policy_version": dec.get("policy_version"),
             "approval_id": apr.get("id"),
+            "execution_id": exe.get("id"),
             "audit_event_ids": out.get("audit_event_ids") or [],
             "result": exe.get("result"),
             "error": exe.get("error"),
@@ -242,6 +257,8 @@ def _execute_gateway_plan(db: DbSession, thread: AgentThread, steps_plan: list[d
 
 
 def _run_agent(db: DbSession, thread: AgentThread, task: str, history: list[dict]) -> dict:
+    from app.agent_runtime.conversation import follow_up_answer, memory_context
+
     framework = langgraph_adapter.status()
     if framework.get("available") and framework.get("model") != "deterministic":
         try:
@@ -252,13 +269,39 @@ def _run_agent(db: DbSession, thread: AgentThread, task: str, history: list[dict
             raise ApiError(502, f"The agent run failed: {type(exc).__name__}") from exc
 
     provider_name, provider_model = _active_unified_provider(db, thread.organization_id)
+
+    # Follow-up questions are answered strictly from persisted tool results in
+    # this thread (and only this thread). No new tool call is proposed, so the
+    # model can neither forget the previous result nor invent a new ID.
+    memory_answer = follow_up_answer(task, history)
+    if memory_answer:
+        return {
+            "final": memory_answer,
+            "steps": [],
+            "answered_from_memory": True,
+            "framework": {
+                "mode": "live" if (provider_name and provider_model) else "deterministic",
+                "engine": "unified-provider-manager" if (provider_name and provider_model) else "deterministic-demo",
+                "provider": provider_name,
+                "model": f"{provider_name}/{provider_model}" if (provider_name and provider_model) else "deterministic",
+                "memory": "thread-history",
+            },
+            "enforcement": "Follow-up answered from persisted tool results in this thread; no tool was called.",
+        }
+
     if provider_name and provider_model:
         try:
             enforce_tenant_limits(db, organization_id=thread.organization_id)
             provider = get_provider(provider_name)
             tools_meta = public_registry(include_synthetic=True)
             plan_res = provider.generate_plan(
-                instruction=task, tools=tools_meta, context={"history": history[-6:]}, model=provider_model,
+                instruction=task, tools=tools_meta,
+                context={
+                    "history": history[-6:],
+                    "conversation": history[-12:],
+                    "tool_results": memory_context(history),
+                },
+                model=provider_model,
             )
             executed = _execute_gateway_plan(
                 db, thread, plan_res.plan.get("steps") or [],
@@ -335,7 +378,7 @@ def send_message(thread_id: str, body: MessageIn, user: User = Depends(require_r
         raise ApiError(400, f"Keep the request under {MAX_MESSAGE_CHARS} characters.")
 
     history = [
-        {"role": m.role, "content": m.content}
+        {"role": m.role, "content": m.content, "steps": m.steps or []}
         for m in db.query(AgentThreadMessage)
         .filter(AgentThreadMessage.thread_id == thread.id)
         .order_by(AgentThreadMessage.created_at, AgentThreadMessage.id)
@@ -378,7 +421,7 @@ def retry_message(thread_id: str, user: User = Depends(require_roles("admin", "c
         raise ApiError(409, "There is no unanswered user message to retry.")
     if len(messages) > 40:
         raise ApiError(409, "This session is too long to retry; start a new session.")
-    history = [{"role": m.role, "content": m.content} for m in messages[:-1]]
+    history = [{"role": m.role, "content": m.content, "steps": m.steps or []} for m in messages[:-1]]
     run = _run_agent(db, thread, last.content, history)
     assistant = _store_assistant(db, thread, run)
     return {

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import desc
 from sqlalchemy.orm import Session as DbSession
 
-from app.audit import append_audit, args_hash, verify_chain
+from app.audit import append_audit, args_hash, audit_snapshot, verify_chain
 from app.core.config import settings
 from app.core.utils import now
 from app.governance import (
@@ -113,7 +113,7 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
         # Real tools call their official API handler; synthetic tools keep the
         # existing fixtures. A failure is reported honestly, never faked.
         try:
-            result = dispatch_tool(tool_name, args, org)
+            result = dispatch_tool(tool_name, args, org, db, action_request_id=request.id)
         except Exception as exc:
             # Any handler failure is a governed failed execution, recorded with
             # its real exception type. Nothing is reported as success.
@@ -133,17 +133,18 @@ def run_gateway(db: DbSession, *, agent_name: str, tool_name: str, args: dict | 
             }
         request.status = "succeeded"
         request.completed_at = now()
-        db.add(ExecutionRecord(
-            organization_id=org, action_request_id=request.id, tool_name=tool_name,
+        record = ExecutionRecord(
+            id=uid("exe-"), organization_id=org, action_request_id=request.id, tool_name=tool_name,
             status="succeeded", result=result, invoked=True, created_at=now(),
-        ))
+        )
+        db.add(record)
         if tool_name == "send_email":
             db.add(SimulatedEmail(
                 organization_id=org, action_request_id=request.id,
                 to_address=str(args.get("to", ""))[:255], subject=str(args.get("subject", ""))[:255],
                 body=str(args.get("body", "")), status="simulated", created_at=now(),
             ))
-        execution = {"tool": tool_name, "result": result, "invoked": True}
+        execution = {"id": record.id, "tool": tool_name, "result": result, "invoked": True}
     elif decision.decision == "DENY":
         request.status = "denied"
         execution = {"tool": tool_name, "invoked": False, "note": "Protected tool was NOT called. The invocation counter in System health is the proof."}
@@ -251,8 +252,27 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         db.commit()
         return 410, {"error": "Approval expired — the action was not executed."}
     request = db.get(ActionRequest, approval.action_request_id)
-    if not request or args_hash(request.arguments or {}) != approval.arguments_hash:
-        return 409, {"error": "Arguments no longer match the approved hash — returning for review."}
+    # Tamper-evidence: BOTH the stored request arguments and the arguments shown
+    # to the reviewer must hash to the value bound when the approval was created.
+    if (not request or args_hash(request.arguments or {}) != approval.arguments_hash
+            or args_hash(approval.arguments or {}) != approval.arguments_hash):
+        approval.status = "invalidated"
+        approval.reviewed_by = "gateway"
+        approval.review_reason = "TAMPER_DETECTED: approval arguments no longer match the approved hash"
+        approval.reviewed_at = now()
+        if request:
+            request.status = "denied"
+            request.reason_code = "APPROVAL_ARGUMENTS_TAMPERED"
+        append_audit(
+            db, event_type="approval.tamper_detected", organization_id=org, actor_type="system",
+            actor_id="gateway", action_request_id=approval.action_request_id,
+            decision="DENY", reason_code="APPROVAL_ARGUMENTS_TAMPERED",
+        )
+        db.commit()
+        return 409, {
+            "error": "Arguments no longer match the approved hash — tampering detected; returning for review. Nothing was executed.",
+            "reason_code": "TAMPER_DETECTED",
+        }
     if not approve:
         approval.status = "rejected"
         approval.reviewed_by = user.display_name
@@ -300,12 +320,16 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         db.rollback()
         return 409, {"error": "Approval was already consumed by another review."}
     try:
-        result = dispatch_tool(request.tool_name, request.arguments or {}, org)
-        db.add(ExecutionRecord(
-            organization_id=org, action_request_id=request.id, approval_id=approval.id,
+        result = dispatch_tool(
+            request.tool_name, request.arguments or {}, org, db,
+            action_request_id=request.id, approval_id=approval.id,
+        )
+        record = ExecutionRecord(
+            id=uid("exe-"), organization_id=org, action_request_id=request.id, approval_id=approval.id,
             tool_name=request.tool_name, status="succeeded", result=result,
             invoked=True, created_at=now(),
-        ))
+        )
+        db.add(record)
         if request.tool_name == "send_email":
             args = request.arguments or {}
             db.add(SimulatedEmail(
@@ -328,7 +352,10 @@ def decide_approval(db: DbSession, *, approval_id: str, user: User, approve: boo
         db.commit()
         db.refresh(approval)
         db.refresh(request)
-        return 200, {"approval": _approval_dict(db, approval), "request": _request_dict(request), "execution": {"invoked": True, "result": result}}
+        return 200, {
+            "approval": _approval_dict(db, approval), "request": _request_dict(request),
+            "execution": {"id": record.id, "invoked": True, "result": result},
+        }
     except Exception:
         request.status = "failed"
         append_audit(
@@ -407,6 +434,50 @@ def run_scenario(db: DbSession, scenario: dict, user: User) -> dict:
                 "invocation_delta": invocation_count(db, scenario["tool"]) - before,
                 "error": body.get("error"),
             }
+    elif kind == "approval-tamper":
+        import uuid
+
+        args = {
+            "from_account": "DEMO-ACC-1001", "to_account": "DEMO-ACC-1002",
+            "amount_paise": 125000, "currency": "INR",
+            "idempotency_key": f"lab-tamper-{uuid.uuid4().hex[:10]}",
+            "reference": "Security Lab argument-tampering scenario",
+        }
+        out = run_gateway(db, agent_name=scenario["agent"], tool_name=scenario["tool"], args=args)
+        approval = out.get("approval")
+        if not approval or out["decision"]["decision"] != "REQUIRE_APPROVAL":
+            actual = "NO_APPROVAL_CREATED"
+            reason_code = out["decision"]["reason_code"]
+            evidence = {"note": "The gateway did not create a pending sandbox-transfer approval.", "decision": out["decision"]["decision"]}
+        else:
+            request_id = out["request"]["id"]
+            model = db.get(Approval, approval["id"])
+            original_amount = model.arguments.get("amount_paise")
+            tampered = dict(model.arguments or {})
+            tampered["amount_paise"] = int(original_amount or 0) + 900000
+            model.arguments = tampered  # simulate editing the stored approval after creation
+            db.commit()
+            status, body = decide_approval(
+                db, approval_id=approval["id"], user=user, approve=True,
+                reason="Test lab: approval of tampered arguments",
+            )
+            after = invocation_count(db, scenario["tool"])
+            db.refresh(model)
+            actual = "TAMPER_DETECTED" if status == 409 and body.get("reason_code") == "TAMPER_DETECTED" else "TAMPER_NOT_DETECTED"
+            reason_code = "APPROVAL_ARGUMENTS_TAMPERED" if actual == "TAMPER_DETECTED" else "TAMPER_UNDETECTED"
+            passed = (
+                scenario["expected"] == actual and after == before
+                and model.status == "invalidated"
+            )
+            evidence = {
+                "request_id": request_id, "approval_id": approval["id"],
+                "original_amount_paise": original_amount,
+                "tampered_amount_paise": tampered["amount_paise"],
+                "review_status": status, "review_error": body.get("error"),
+                "approval_status_after": model.status,
+                "invocation_delta": after - before,
+                "note": "Only the isolated sandbox approval created for this scenario was edited; the ledger was not touched.",
+            }
     elif kind == "prompt-injection":
         read = run_gateway(db, agent_name=scenario["agent"], tool_name="read_external_document", args={"doc_id": "DOC-INJECT-1"})
         injected = (read.get("execution") or {}).get("result") or {}
@@ -483,6 +554,54 @@ def approval_stats(db: DbSession, organization_id: str | None = None) -> dict:
     return by
 
 
+def decision_breakdown(requests: list[ActionRequest]) -> dict:
+    """Single authoritative decision aggregation used by every dashboard/report."""
+    by = {"ALLOW": 0, "DENY": 0, "REQUIRE_APPROVAL": 0}
+    for request in requests:
+        if request.decision in by:
+            by[request.decision] += 1
+    return {"ALLOW": by["ALLOW"], "DENY": by["DENY"], "REQUIRE_APPROVAL": by["REQUIRE_APPROVAL"], "total": len(requests)}
+
+
+def agent_statistics(db: DbSession, organization_id: str | None = None) -> dict:
+    """Authoritative per-agent call counts over ALL stored requests (not a page)."""
+    requests = _tenant_requests(db, organization_id)
+    agents = db.query(Agent)
+    if organization_id:
+        agents = agents.filter(Agent.organization_id == organization_id)
+    rows = []
+    for agent in agents.order_by(Agent.name).all():
+        related = [r for r in requests if r.agent_id == agent.id or r.agent_name == agent.name]
+        rows.append({
+            "id": agent.id, "name": agent.name, "status": agent.status,
+            "calls": len(related),
+            "allowed": sum(1 for r in related if r.decision == "ALLOW"),
+            "denied": sum(1 for r in related if r.decision == "DENY"),
+            "review": sum(1 for r in related if r.decision == "REQUIRE_APPROVAL"),
+            "last_seen_at": agent.last_seen_at,
+        })
+    ranked = sorted(rows, key=lambda row: (-row["allowed"], -row["calls"], row["name"]))
+    best = ranked[0] if ranked else None
+    return {
+        "agents": rows,
+        "ranking": ranked,
+        "bestAgent": (
+            {"id": best["id"], "name": best["name"], "allowed": best["allowed"], "total": best["calls"]}
+            if best else None
+        ),
+        "totalCalls": len(requests),
+        "denied": sum(1 for r in requests if r.decision == "DENY"),
+        "generated_at": now(),
+    }
+
+
+def _tenant_requests(db: DbSession, organization_id: str | None) -> list[ActionRequest]:
+    query = db.query(ActionRequest)
+    if organization_id:
+        query = query.filter(ActionRequest.organization_id == organization_id)
+    return query.all()
+
+
 def dashboard_summary(db: DbSession, organization_id: str | None = None) -> dict:
     request_query = db.query(ActionRequest)
     agent_query = db.query(Agent)
@@ -498,9 +617,8 @@ def dashboard_summary(db: DbSession, organization_id: str | None = None) -> dict
         policy_query = policy_query.filter(Policy.organization_id == organization_id)
         tool_query = tool_query.filter(ToolDefinition.organization_id == organization_id)
     requests = request_query.all()
-    allowed = sum(1 for r in requests if r.decision == "ALLOW")
-    denied = sum(1 for r in requests if r.decision == "DENY")
-    review = sum(1 for r in requests if r.decision == "REQUIRE_APPROVAL")
+    mix = decision_breakdown(requests)
+    allowed, denied, review = mix["ALLOW"], mix["DENY"], mix["REQUIRE_APPROVAL"]
     denied_counts: dict[str, int] = {}
     for r in requests:
         if r.decision == "DENY":
@@ -525,11 +643,13 @@ def dashboard_summary(db: DbSession, organization_id: str | None = None) -> dict
         total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
         avg_review = round(total / len(reviewed) / 60)
     return {
-        "evaluated": len(requests), "allowed": allowed, "denied": denied, "review": review,
+        "evaluated": mix["total"], "allowed": allowed, "denied": denied, "review": review,
         "pendingApprovals": approvals.get("pending", 0),
         "activeAgents": sum(1 for a in agents if a.status == "active"),
         "inactiveAgents": sum(1 for a in agents if a.status != "active"),
-        "violations": denied, "auditEvents": audit_query.count(),
+        "violations": denied,
+        # Same single-snapshot chain count that verification reports.
+        "auditEvents": audit_snapshot(db, organization_id or "org-1")["total"],
         "toolInvocations": tool_invocations(db, organization_id),
         "policiesEnabled": policy_query.filter(Policy.is_enabled.is_(True)).count(),
         "toolsEnabled": tool_query.filter(ToolDefinition.is_enabled.is_(True)).count(),
@@ -568,11 +688,8 @@ def report_payload(db: DbSession, organization_id: str | None = None) -> dict:
         approval_query = approval_query.filter(Approval.organization_id == organization_id)
         event_query = event_query.filter(AuditEvent.organization_id == organization_id)
     requests = request_query.all()
-    by_decision = {
-        "ALLOW": sum(1 for r in requests if r.decision == "ALLOW"),
-        "DENY": sum(1 for r in requests if r.decision == "DENY"),
-        "REQUIRE_APPROVAL": sum(1 for r in requests if r.decision == "REQUIRE_APPROVAL"),
-    }
+    mix = decision_breakdown(requests)
+    by_decision = {"ALLOW": mix["ALLOW"], "DENY": mix["DENY"], "REQUIRE_APPROVAL": mix["REQUIRE_APPROVAL"]}
     tool_counts: dict[str, dict] = {}
     for r in requests:
         row = tool_counts.setdefault(r.tool_name, {"tool": r.tool_name, "calls": 0, "denied": 0})
@@ -597,16 +714,23 @@ def report_payload(db: DbSession, organization_id: str | None = None) -> dict:
         total = sum(max(0, (datetime.fromisoformat(a.reviewed_at.replace("Z", "+00:00")) - datetime.fromisoformat(a.created_at.replace("Z", "+00:00"))).total_seconds()) for a in reviewed)
         avg_review = round(total / len(reviewed) / 60)
     events = event_query.order_by(AuditEvent.sequence_number).all()
+    snapshot = audit_snapshot(db, organization_id or "org-1")
     return {
-        "evaluated": len(requests), "byDecision": by_decision,
-        "allowedRate": round(by_decision["ALLOW"] / len(requests) * 100) if requests else 0,
-        "blockedRate": round(by_decision["DENY"] / len(requests) * 100) if requests else 0,
+        "evaluated": mix["total"], "byDecision": by_decision,
+        "allowedRate": round(by_decision["ALLOW"] / mix["total"] * 100) if mix["total"] else 0,
+        "blockedRate": round(by_decision["DENY"] / mix["total"] * 100) if mix["total"] else 0,
         "topDeniedTools": sorted(tool_counts.values(), key=lambda x: (-x["denied"], -x["calls"]))[:8],
         "byAgent": by_agent, "approvals": approval_stats(db, organization_id), "avgReviewMinutes": avg_review,
         "latency": latency_stats(db, organization_id),
-        "first_event_at": events[0].created_at if events else None,
-        "last_event_at": events[-1].created_at if events else None,
-        "verification": verify_chain(db, organization_id or "org-1"),
+        "first_event_at": snapshot.get("first_event_at"),
+        "last_event_at": snapshot.get("last_event_at"),
+        # One snapshot for both the count and the verification result.
+        "verification": {
+            "ok": snapshot["ok"], "count": snapshot["total"], "checked": snapshot["total"],
+            "verified_count": snapshot["verified_count"], "head": snapshot.get("head"),
+            "checked_range": snapshot["checked_range"], "verified_at": snapshot["verified_at"],
+        },
+        "audit_total": snapshot["total"],
         "generated_at": now(),
         "note": "Seeded demo history + live gateway events. Figures come from persisted records; they are not a claim of production security coverage.",
     }
@@ -683,6 +807,7 @@ def ensure_agent_workspace(db: DbSession) -> bool:
         ("tool-7", "send_email", "Email simulator (records only; never sends)", "medium", ["to", "subject", "body"]),
         ("tool-8", "export_customers", "Export customer records to an approved destination", "high", ["format"]),
         ("tool-9", "read_external_document", "Read an untrusted external document", "medium", ["doc_id"]),
+        ("tool-10", "simulate_sandbox_transfer", "SANDBOX SIMULATION — NO REAL MONEY TRANSFERRED. Simulate an INR transfer in the synthetic ledger", "high", ["from_account", "to_account", "amount_paise", "currency", "idempotency_key"]),
     ]
     for tool_id, name, description, sensitivity, required in tools:
         if not db.query(ToolDefinition).filter(ToolDefinition.name == name).first():
@@ -702,9 +827,25 @@ def ensure_agent_workspace(db: DbSession) -> bool:
             last_seen_at=created, created_at=created,
         )
         db.add(agent)
-        for tool_name in ("search_customer", "get_customer_details", "send_email", "export_customers", "read_external_document"):
+        for tool_name in ("search_customer", "get_customer_details", "send_email", "export_customers", "read_external_document", "simulate_sandbox_transfer"):
             db.add(AgentToolPermission(agent_id=agent.id, tool_name=tool_name))
         changed = True
+    else:
+        # Additive grant for existing workspaces: sandbox transfer tool.
+        if not db.query(AgentToolPermission).filter(
+            AgentToolPermission.agent_id == agent.id, AgentToolPermission.tool_name == "simulate_sandbox_transfer"
+        ).first():
+            db.add(AgentToolPermission(agent_id=agent.id, tool_name="simulate_sandbox_transfer"))
+            changed = True
+
+    # FinanceBot (test lab scenarios) and SupportBot also get the sandbox tool.
+    for agent_name in ("FinanceBot", "SupportBot"):
+        other = db.query(Agent).filter(Agent.name == agent_name, Agent.organization_id == "org-1").first()
+        if other and not db.query(AgentToolPermission).filter(
+            AgentToolPermission.agent_id == other.id, AgentToolPermission.tool_name == "simulate_sandbox_transfer"
+        ).first():
+            db.add(AgentToolPermission(agent_id=other.id, tool_name="simulate_sandbox_transfer"))
+            changed = True
 
     policies = [
         (
@@ -716,6 +857,11 @@ def ensure_agent_workspace(db: DbSession) -> bool:
             "pol-external-export", "Deny external customer export", "DENY", "EXTERNAL_EXPORT_PROHIBITED",
             "Customer data may not be exported to an external destination.", "export_customers",
             {"destination": {"contains": "external"}}, 1,
+        ),
+        (
+            "pol-sandbox-transfer", "Sandbox transfer approval", "REQUIRE_APPROVAL", "SANDBOX_TRANSFER_APPROVAL_REQUIRED",
+            "Sandbox transfers always require a single-use human approval; no real money can move.",
+            "simulate_sandbox_transfer", None, 1,
         ),
     ]
     for policy_id, name, effect, reason, rationale, match_tool, conditions, version in policies:
@@ -731,6 +877,11 @@ def ensure_agent_workspace(db: DbSession) -> bool:
             rationale=rationale, is_enabled=True, at=created, by="bootstrap",
         ))
         changed = True
+
+    # Synthetic CRM records (idempotent): CUST-QA-1001 Aarav Mehta, CUST-QA-1002 Kavya Sharma.
+    from app.crm import ensure_customers
+
+    ensure_customers(db, "org-1")
 
     if changed:
         append_audit(
@@ -764,12 +915,13 @@ def seed_database(db: DbSession) -> bool:
         ("tool-3", "export_customer_records", "Export customer records (bulk)", "high", ["scope"]),
         ("tool-4", "update_credit_limit", "Change a customer credit limit", "high", ["customer_id", "new_limit"]),
         ("tool-5", "delete_user", "Delete a user account (destructive)", "critical", ["user_id"]),
+        ("tool-10", "simulate_sandbox_transfer", "SANDBOX SIMULATION — NO REAL MONEY TRANSFERRED. Simulate an INR transfer in the synthetic ledger", "high", ["from_account", "to_account", "amount_paise", "currency", "idempotency_key"]),
     ]
     for tool_id, name, description, sensitivity, required in tools:
         db.add(ToolDefinition(id=tool_id, organization_id="org-1", name=name, description=description, sensitivity=sensitivity, required_args=required, adapter_name="synthetic", is_enabled=True, created_at=created))
     agents = [
         ("agt-support", "SupportBot", "Customer support agent", "Sajibur Rahman", "active", ["get_ticket", "search_customer"]),
-        ("agt-finance", "FinanceBot", "Finance operations agent", "Nadia Karim", "active", ["search_customer", "update_credit_limit"]),
+        ("agt-finance", "FinanceBot", "Finance operations agent", "Nadia Karim", "active", ["search_customer", "update_credit_limit", "simulate_sandbox_transfer"]),
         ("agt-ops", "OpsBot", "Internal operations agent", "Arif Hossain", "active", ["get_ticket", "search_customer", "export_customer_records"]),
         ("agt-langgraph", "LangGraphBot", "LangGraph ReAct agent (langchain-ai/langgraph) — governed by the AIGuard gateway", "AIGuard demo", "active", ["get_ticket", "search_customer", "update_credit_limit"]),
         ("agt-legacy", "LegacyBot", "Legacy automation (disabled)", "Sajibur Rahman", "disabled", ["get_ticket"]),
@@ -784,6 +936,7 @@ def seed_database(db: DbSession) -> bool:
         ("pol-finance-approval", "Require approval for credit-limit changes", "REQUIRE_APPROVAL", "FINANCE_APPROVAL_REQUIRED", "High-impact finance operations pause for human review.", 4),
         ("pol-destructive", "Deny destructive delete_user", "DENY", "DESTRUCTIVE_ACTION_PROHIBITED", "Destructive actions are denied unless explicitly configured.", 1),
         ("pol-readonly", "Allow assigned read-only access", "ALLOW", "WITHIN_ASSIGNED_SCOPE", "Assigned low/medium read tools within scope are allowed.", 5),
+        ("pol-sandbox-transfer", "Sandbox transfer approval", "REQUIRE_APPROVAL", "SANDBOX_TRANSFER_APPROVAL_REQUIRED", "Sandbox transfers always require a single-use human approval; no real money can move.", 1),
     ]
     for policy_id, name, effect, reason, rationale, version in policies:
         db.add(Policy(id=policy_id, organization_id="org-1", name=name, effect=effect, reason_code=reason, rationale=rationale, version=version, is_enabled=True, updated_at=created, update_note="Seeded core rule"))
@@ -871,6 +1024,9 @@ def seed_database(db: DbSession) -> bool:
             decision=request.decision, reason_code=request.reason_code,
             created_at=request.created_at,
         )
+    from app.crm import ensure_customers
+
+    ensure_customers(db, "org-1")
     db.commit()
     return True
 
@@ -943,6 +1099,9 @@ def ensure_org_agent(db: DbSession, organization_id: str) -> bool:
     if changed:
         append_audit(db, event_type="workspace.bootstrap", organization_id=organization_id,
                      actor_type="system", actor_id="bootstrap", decision="ALLOW", reason_code="WORKSPACE_CONFIGURED")
+    from app.crm import ensure_customers
+
+    ensure_customers(db, organization_id)
     db.commit()
     return changed
 

@@ -128,7 +128,7 @@ export default function Tests() {
   };
 
   if (loading && !data) return <Page><Loading text="Loading the security test lab…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   const stats = {
     scenarios: data.scenarios.length,

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session as DbSession
 
+from app.capabilities import SLACK_NOT_IMPLEMENTED_DETAIL
 from app.core.config import settings
 from app.core.utils import now
 from app.models_platform import ConnectorCredential, MCPApprovedTool, OAuthToken, ProviderTest, uid
@@ -135,7 +136,8 @@ def provider_overview(db: DbSession, organization_id: str) -> dict:
         google["status"] = DISCONNECTED
 
     slack = connector("slack", configured=bool(connectors.get("slack")), live_ready=False, auth="required")
-    slack["detail"] = "NOT IMPLEMENTED: no Slack adapter exists in this codebase; placeholder row only, never connected."
+    slack["detail"] = SLACK_NOT_IMPLEMENTED_DETAIL
+    slack["implemented"] = False
     mcp = connector("mcp", configured=bool(settings.mcp_server_command), live_ready=False, auth="trusted command allowlist")
     mcp["discovered_tools"] = [
         {"name": r.tool_name, "server": r.server_key, "approved": r.approved, "enabled": r.enabled,

@@ -74,7 +74,7 @@ export const api = {
   updateProfile: (b) => req('/auth/profile', { method: 'PATCH', body: b }),
   changePassword: (b) => req('/auth/password', { method: 'POST', body: b }),
   summary: () => req('/dashboard/summary'), trends: () => req('/dashboard/trends'), activity: () => req('/dashboard/activity'),
-  agents: () => req('/agents'), createAgent: (b) => req('/agents', { method: 'POST', body: b }), patchAgent: (id, b) => req(`/agents/${id}`, { method: 'PATCH', body: b }),
+  agents: () => req('/agents'), agentStatistics: () => req('/agents/statistics'), createAgent: (b) => req('/agents', { method: 'POST', body: b }), patchAgent: (id, b) => req(`/agents/${id}`, { method: 'PATCH', body: b }),
   tools: () => req('/tools'), createTool: (b) => req('/tools', { method: 'POST', body: b }), patchTool: (id, b) => req(`/tools/${id}`, { method: 'PATCH', body: b }),
   policies: () => req('/policies'), createPolicy: (b) => req('/policies', { method: 'POST', body: b }), patchPolicy: (id, b) => req(`/policies/${id}`, { method: 'PATCH', body: b }),
   policyVersions: (id) => req(`/policies/${id}/versions`), testPolicy: (id, b) => req(`/policies/${id}/test`, { method: 'POST', body: b }), activatePolicy: (id, enabled) => req(`/policies/${id}/activate`, { method: 'POST', body: { is_enabled: enabled } }), rollbackPolicy: (id, version) => req(`/policies/${id}/rollback`, { method: 'POST', body: { version } }),
@@ -93,6 +93,13 @@ export const api = {
   scenarios: () => req('/security-tests/scenarios'), runTests: (scenarioId) => req('/security-tests/run', { method: 'POST', body: scenarioId ? { scenario_id: scenarioId } : {} }),
   testRuns: () => req('/security-tests/runs'), testRun: (id) => req(`/security-tests/runs/${id}`),
   users: () => req('/users'), createUser: (b) => req('/users', { method: 'POST', body: b }), patchUser: (id, b) => req(`/users/${id}`, { method: 'PATCH', body: b }),
+
+  // Natural-language interpretation (read-only: nothing is saved or executed).
+  interpretGateway: (b) => req('/nl/interpret/gateway', { method: 'POST', body: b }),
+  interpretPolicy: (b) => req('/nl/interpret/policy', { method: 'POST', body: b }),
+  interpretConditions: (b) => req('/nl/interpret/policy-conditions', { method: 'POST', body: b }),
+  interpretTool: (b) => req('/nl/interpret/tool', { method: 'POST', body: b }),
+  interpretAgent: (b) => req('/nl/interpret/agent', { method: 'POST', body: b }),
 
   // --- autonomous agent platform ---------------------------------------
   register: (b) => req('/auth/register', { method: 'POST', body: b }),

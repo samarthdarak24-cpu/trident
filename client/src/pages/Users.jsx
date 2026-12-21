@@ -50,8 +50,8 @@ export default function Users() {
   const [busy, setBusy] = useState(false);
 
   if (!isAdmin) return <AccessDenied roles="admin" />;
-  if (loading && !data) return <Page><Loading text="Loading the user directory…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (loading && !data) return <Page><Loading text="Loading team members…" /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   const users = data || [];
   const filtered = users.filter((u) => (roleFilter === 'ALL' || u.role === roleFilter) && `${u.display_name} ${u.email}`.toLowerCase().includes(q.toLowerCase()));

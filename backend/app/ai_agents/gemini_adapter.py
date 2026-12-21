@@ -163,7 +163,38 @@ class GeminiAdapter:
                 ) from plain_exc
         if not text:
             raise GeminiError("Gemini returned no text content.")
-        return parse_plan_response(text)
+        # Bounded repair: the first parse may fail on malformed JSON from the
+        # model. We ask the same model to repair its own output at most
+        # MAX_REPAIR_ATTEMPTS times, then fail clearly — never guess a plan.
+        from app.agent_runtime.plan_parser import MAX_REPAIR_ATTEMPTS, PlanParseError
+        last_error: Exception | None = None
+        for attempt in range(MAX_REPAIR_ATTEMPTS + 1):
+            try:
+                return parse_plan_response(text)
+            except GeminiError as exc:
+                last_error = exc
+                if attempt >= MAX_REPAIR_ATTEMPTS:
+                    break
+
+                def repair_call():
+                    return client.models.generate_content(
+                        model=chosen,
+                        contents=(
+                            f"{PLAN_SYSTEM_INSTRUCTION}\n\nTASK:\n{prompt}\n\n"
+                            f"Your previous reply was invalid: {exc}. "
+                            "Return ONLY the corrected JSON object with keys objective and steps (array)."
+                        ),
+                        config={"temperature": 0},
+                    )
+
+                try:
+                    repaired, _ = retry_call(repair_call, attempts=1, base_delay=0.5)
+                    text = getattr(repaired, "text", None)
+                except Exception as repair_exc:
+                    raise GeminiError(f"Gemini plan repair attempt failed: {type(repair_exc).__name__}: {repair_exc}") from repair_exc
+                if not text:
+                    raise GeminiError("Gemini returned no text content during plan repair.")
+        raise GeminiError(f"Gemini plan could not be repaired after {MAX_REPAIR_ATTEMPTS} attempts: {last_error}") from last_error
 
     def final_answer(self, *, instruction: str, steps: list[dict], state: str,
                      model: str | None = None) -> str:
@@ -191,39 +222,18 @@ class GeminiAdapter:
 
 
 def parse_plan_response(text: str) -> dict:
-    """Parse and structurally validate a model plan. Unknown tool names are rejected here."""
-    cleaned = (text or "").strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
+    """Parse and structurally validate a model plan.
+
+    Delegates to the strict Pydantic-based parser (safe JSON extraction, field
+    aliases, malformed-argument rejection). Unknown tool names are still
+    rejected later by ``validate_plan`` against the governed registry.
+    """
+    from app.agent_runtime.plan_parser import PlanParseError, parse_plan_text
+
     try:
-        payload = json.loads(cleaned)
-    except json.JSONDecodeError as exc:
-        raise GeminiError(f"Model returned invalid JSON: {exc}") from exc
-    if not isinstance(payload, dict) or not isinstance(payload.get("steps"), list):
-        raise GeminiError("Model plan must be an object with a 'steps' array.")
-    steps = []
-    for index, step in enumerate(payload["steps"][: settings.max_plan_steps]):
-        if not isinstance(step, dict):
-            continue
-        tool = str(step.get("tool", "")).strip()
-        args = step.get("arguments") or {}
-        if not tool or not isinstance(args, dict):
-            continue
-        steps.append({
-            "id": f"step_{index + 1}",
-            "action": str(step.get("action") or tool)[:120],
-            "tool": tool,
-            "arguments": args,
-            "risk": str(step.get("risk") or "medium"),
-            "requires_approval": bool(step.get("requires_approval")),
-            "reason": str(step.get("reason") or "")[:600],
-        })
-    return {
-        "task": str(payload.get("objective") or "")[:1000],
-        "steps": steps,
-        "notes": str(payload.get("notes") or "")[:1000],
-    }
+        return parse_plan_text(text, max_steps=settings.max_plan_steps)
+    except PlanParseError as exc:
+        raise GeminiError(str(exc)) from exc
 
 
 def local_final_answer(instruction: str, steps: list[dict], state: str) -> str:

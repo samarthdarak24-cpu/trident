@@ -111,14 +111,20 @@ export const fadeUp = { initial: { opacity: 0, y: 14 }, animate: { opacity: 1, y
 
 export function CountUp({ value = 0, className = '', immediate = false }) {
   const ref = useRef(null); const inView = useInView(ref, { once: true, margin: '-20px' });
-  const [n, setN] = useState(0);
+  const target = Number(value) || 0;
+  // Initial render shows the authoritative value immediately — never an
+  // intermediate animation frame (which looked like stale/wrong statistics).
+  const [n, setN] = useState(target);
+  const previous = useRef(target);
   useEffect(() => {
-    if (!immediate && !inView) return;
-    const target = Number(value) || 0;
-    const c = animate(0, target, { duration: 1.1, ease: [0.22, 1, 0.36, 1], onUpdate: (v) => setN(Math.round(v)) });
-    const settle = setTimeout(() => setN(target), 1250);
+    if (previous.current === target) { setN(target); return undefined; }
+    if (!immediate && !inView) { setN(target); previous.current = target; return undefined; }
+    const from = previous.current;
+    previous.current = target;
+    const c = animate(from, target, { duration: 0.6, ease: [0.22, 1, 0.36, 1], onUpdate: (v) => setN(Math.round(v)) });
+    const settle = setTimeout(() => setN(target), 700);
     return () => { c.stop(); clearTimeout(settle); };
-  }, [inView, value, immediate]);
+  }, [inView, target, immediate]);
   return <span ref={ref} className={className}>{n.toLocaleString()}</span>;
 }
 
@@ -135,8 +141,28 @@ export function Page({ children }) {
 export function Loading({ text = 'Loading from AIGuard…' }) {
   return <div className="card p-card-pad flex items-center gap-3 text-light-on-surface-variant dark:text-dark-on-surface-variant"><span className="w-5 h-5 rounded-full border-2 border-light-primary border-t-transparent animate-spin" />{text}</div>;
 }
-export function ErrorBox({ e }) {
-  return <div className="card p-card-pad flex items-start gap-3 text-light-error dark:text-dark-error"><XCircle size={20} className="mt-0.5 shrink-0" /><div><p className="font-label text-label-lg">Something went wrong</p><p className="text-body-sm mt-0.5">{String(e?.message || e)}</p></div></div>;
+export function ErrorBox({ e, onRetry, title = "We couldn't load this screen" }) {
+  const message = String(e?.message || e || 'Something unexpected happened.');
+  return (
+    <div role="alert" className="card p-card-pad flex flex-col gap-3 text-light-error dark:text-dark-error">
+      <div className="flex items-start gap-3">
+        <XCircle size={20} className="mt-0.5 shrink-0" />
+        <div className="min-w-0">
+          <p className="font-label text-label-lg">{title}</p>
+          <p className="mt-0.5 break-words text-body-sm">{message}</p>
+          <p className="mt-1 text-label-sm opacity-80">Your data is safe. This is usually a short connection hiccup — try again, or refresh the page if it keeps happening.</p>
+        </div>
+      </div>
+      {onRetry && (
+        <div>
+          <button type="button" onClick={onRetry} className="inline-flex items-center gap-1.5 rounded-full border border-current px-3.5 py-1.5 text-label-md font-label transition hover:opacity-80">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></svg>
+            Try again
+          </button>
+        </div>
+      )}
+    </div>
+  );
 }
 export function Empty({ title = 'Nothing here yet', sub = '', icon: Icon = Info, action }) {
   return <div className="card p-card-pad text-center py-12">

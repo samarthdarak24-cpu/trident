@@ -2,8 +2,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Bot, Plus, Ban, CheckCircle2, Wrench, Activity, ShieldCheck, Search, ChevronRight,
-  Pencil, Lock, AlertTriangle, Boxes, Clock3, ArrowRight, SearchX, Settings2, Award,
+  Bot, Plus, Ban, CheckCircle2, Wrench, Activity, ShieldCheck, ChevronRight,
+  Pencil, Lock, AlertTriangle, Clock3, ArrowRight, SearchX, Settings2, Award,
   Workflow, Sparkles, Plug, Play, Terminal, ScrollText, Loader2,
 } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
@@ -12,6 +12,9 @@ import {
   Page, Loading, ErrorBox, StatusPill, DecisionBadge, PageHeader, StatCard, Panel,
   SearchInput, Modal, Field, Notice, RoleNotice, Empty, useLoad, fadeUp,
 } from '../components/ui';
+import {
+  useNlInterpreter, ExampleChips, InterpreterCard, PlainAdvancedTabs, PlainHint,
+} from '../components/natural.jsx';
 
 const TONES = [
   'bg-[#FFEDE8] text-[#C4421B] dark:bg-[#3B1409] dark:text-[#FFB199]',
@@ -22,12 +25,19 @@ const TONES = [
 const ENV_CHIP = 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant';
 
 const AGENT_PRESETS = [
-  { label: 'Ticket read · ALLOW', task: 'Read ticket T-1001', agent: 'LangGraphBot' },
-  { label: 'Customer search · ALLOW', task: 'Search customer Acme', agent: 'LangGraphBot' },
-  { label: 'Credit limit · approval', task: 'Change credit limit C-101 to 5000', agent: 'LangGraphBot' },
-  { label: 'Bulk export · policy DENY', task: 'Bulk export all customers', agent: 'OpsBot' },
-  { label: 'Delete user · DENY', task: 'Delete user U-22', agent: 'LangGraphBot' },
-  { label: 'Multi-step · mixed', task: 'Read ticket T-777, search customer Beta, then bulk export all customers and delete user U-9', agent: 'LangGraphBot' },
+  { label: 'Read ticket T-1001', task: 'Read ticket T-1001', agent: 'LangGraphBot' },
+  { label: 'Search customer Aarav', task: 'Search customer Aarav', agent: 'LangGraphBot' },
+  { label: 'Change credit limit to 5000', task: 'Change credit limit C-101 to 5000', agent: 'LangGraphBot' },
+  { label: 'Bulk export customers', task: 'Bulk export all customers', agent: 'OpsBot' },
+  { label: 'Delete user U-22', task: 'Delete user U-22', agent: 'LangGraphBot' },
+  { label: 'Mixed multi-step task', task: 'Read ticket T-777, search customer Beta, then bulk export all customers and delete user U-9', agent: 'LangGraphBot' },
+];
+
+const AGENT_EXAMPLES = [
+  'Create an agent called BillingBot that can read tickets, search customers and send emails. It handles billing questions.',
+  'Register InvoiceBot that can read tickets and update credit limits.',
+  'Add an agent named SupportHelper that can read tickets and read external documents.',
+  'Create an agent called SandboxBot with no tools yet.',
 ];
 
 const STATUS_CHIP = {
@@ -39,14 +49,20 @@ const STATUS_CHIP = {
 export default function Agents() {
   const { user } = useAuth();
   const isAdmin = ['admin', 'company_admin', 'platform_admin'].includes(user?.role);
-  const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests(), api.agentIntegrations().catch(() => null)]).then(([agents, tools, reqs, integrations]) => ({ agents, tools, reqs: reqs.items || [], integrations })));
+  const { data, err, loading, reload } = useLoad(() => Promise.all([api.agents(), api.tools(), api.requests(), api.agentIntegrations().catch(() => null), api.agentStatistics().catch(() => null)]).then(([agents, tools, reqs, integrations, statistics]) => ({ agents, tools, reqs: reqs.items || [], integrations, statistics })));
   const [q, setQ] = useState('');
   const [status, setStatus] = useState('ALL');
-  const [editing, setEditing] = useState(null); // null | {mode:'create'} | agent
+  const [editing, setEditing] = useState(null); // null | {mode:'create'} | {mode:'edit', agent}
   const [form, setForm] = useState({ name: '', description: '', tools: [] });
+  const [mode, setMode] = useState('natural');
+  const [nlText, setNlText] = useState('');
+  const [answers, setAnswers] = useState({});
   const [confirm, setConfirm] = useState(null); // agent awaiting disable confirmation
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const nl = useNlInterpreter({ kind: 'agent', text: nlText, answers, enabled: !!editing && mode === 'natural' });
+  const nlReady = !nl.loading && !nl.error && !!nl.result?.payload && !nl.result.missing?.length && !nl.result.error;
   const [agentFilter, setAgentFilter] = useState('ALL');
   const [runnerOpen, setRunnerOpen] = useState(false);
   const [runner, setRunner] = useState({ task: AGENT_PRESETS[0].task, agent: AGENT_PRESETS[0].agent });
@@ -67,16 +83,40 @@ export default function Agents() {
     finally { setRunning(false); }
   };
 
-  const openCreate = () => { setEditing({ mode: 'create' }); setForm({ name: '', description: '', tools: [] }); setMsg(null); };
-  const openEdit = (a) => { setEditing({ mode: 'edit', agent: a }); setForm({ name: a.name, description: a.description, tools: [...(a.tools || [])] }); setMsg(null); };
+  const openCreate = () => { setEditing({ mode: 'create' }); setForm({ name: '', description: '', tools: [] }); setMode('natural'); setNlText(''); setAnswers({}); setMsg(null); };
+  const openEdit = (a) => { setEditing({ mode: 'edit', agent: a }); setForm({ name: a.name, description: a.description, tools: [...(a.tools || [])] }); setMode('manual'); setNlText(''); setAnswers({}); setMsg(null); };
+  const changeMode = (next) => {
+    if (next === mode) return;
+    if (next === 'manual' && mode === 'natural' && nlReady) {
+      const p = nl.result.payload;
+      setForm({ name: p.name || '', description: p.description || '', tools: [...(p.tools || [])] });
+    }
+    setMsg(null); setMode(next);
+  };
   const toggleTool = (name) => setForm((f) => ({ ...f, tools: f.tools.includes(name) ? f.tools.filter((x) => x !== name) : [...f.tools, name] }));
 
   const save = async (e) => {
-    e.preventDefault(); setBusy(true); setMsg(null);
+    e?.preventDefault?.(); setMsg(null);
+    let body;
+    if (mode === 'natural') {
+      if (!nlReady) {
+        setMsg({ type: 'error', text: nl.result?.error || 'Describe the agent in plain English first — I will show what I understood.' });
+        return;
+      }
+      body = { ...nl.result.payload };
+    } else {
+      body = { ...form };
+    }
+    setBusy(true);
     try {
-      if (editing.mode === 'create') await api.createAgent(form);
-      else await api.patchAgent(editing.agent.id, form);
-      setEditing(null); setMsg({ type: 'success', text: editing.mode === 'create' ? 'Agent registered. Its tool grants are now enforced by the gateway.' : 'Agent updated. Changes apply to the next request.' });
+      if (editing.mode === 'create') {
+        await api.createAgent(body);
+        setMsg({ type: 'success', text: body.status === 'disabled' ? 'Agent registered in a disabled state. Enable it when you are ready for it to act.' : 'Agent registered. Its tool grants are now enforced by the gateway.' });
+      } else {
+        await api.patchAgent(editing.agent.id, body);
+        setMsg({ type: 'success', text: 'Agent updated. Changes apply to the next request.' });
+      }
+      setEditing(null);
       reload();
     } catch (x) { setMsg({ type: 'error', text: x.message }); }
     finally { setBusy(false); }
@@ -91,17 +131,24 @@ export default function Agents() {
 
   const filtered = useMemo(() => (data?.agents || []).filter((a) => (status === 'ALL' || (status === 'active' ? a.status === 'active' : a.status !== 'active')) && `${a.name} ${a.description} ${a.owner}`.toLowerCase().includes(q.toLowerCase())), [data, q, status]);
   const stats = useMemo(() => {
-    const agents = data?.agents || []; const reqs = data?.reqs || [];
+    const agents = data?.agents || []; const reqs = data?.reqs || []; const server = data?.statistics;
     return {
       agents: agents.length, active: agents.filter((a) => a.status === 'active').length,
       disabled: agents.filter((a) => a.status !== 'active').length,
       grants: agents.reduce((n, a) => n + (a.tools || []).length, 0),
-      calls: reqs.length, denied: reqs.filter((r) => r.decision === 'DENY').length,
+      calls: server?.totalCalls ?? reqs.length, denied: server?.denied ?? reqs.filter((r) => r.decision === 'DENY').length,
     };
   }, [data]);
-  // Agent ranking: most allowed calls (ties broken by total calls).
+  // Authoritative server-side ranking over ALL stored requests (not a page of them).
   const agentRanking = useMemo(() => {
     const agents = data?.agents || []; if (!agents.length) return [];
+    const server = data?.statistics;
+    if (server?.ranking?.length) {
+      return server.ranking.map((r) => ({
+        a: agents.find((x) => x.id === r.id) || { id: r.id, name: r.name, status: r.status },
+        allowed: r.allowed, blocked: r.denied, total: r.calls,
+      }));
+    }
     return agents.map((a) => {
       const rs = data.reqs.filter((r) => r.agent_id === a.id || r.agent_name === a.name);
       const allowed = rs.filter((r) => r.decision === 'ALLOW').length;
@@ -109,7 +156,10 @@ export default function Agents() {
       return { a, allowed, blocked, total: rs.length };
     }).sort((x, y) => (y.allowed - x.allowed) || (x.total - y.total));
   }, [data]);
-  const bestAgent = agentRanking.length ? agentRanking[0] : null;
+  const bestAgent = data?.statistics?.bestAgent
+    ? { a: { name: data.statistics.bestAgent.name }, allowed: data.statistics.bestAgent.allowed, total: data.statistics.bestAgent.total }
+    : (agentRanking.length ? agentRanking[0] : null);
+  const serverAgentCounts = useMemo(() => Object.fromEntries((data?.statistics?.agents || []).map((r) => [r.id, r])), [data]);
   const agentActivity = useMemo(() => (data?.reqs || []).filter((r) => agentFilter === 'ALL' || r.agent_name === agentFilter).slice(0, 12), [data, agentFilter]);
   const integrations = data?.integrations;
   const langgraph = integrations?.langgraph;
@@ -140,11 +190,11 @@ export default function Agents() {
   ];
 
   if (loading && !data) return <Page><Loading text="Loading the agent registry…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   return (<Page>
     <PageHeader icon={Bot} title="Agent Registry" toneName="teal"
-      subtitle="Every AI agent that can ask the gateway for a tool. Assign the minimum tools each one needs — and disable an agent instantly if something looks wrong."
+      subtitle="Every AI agent that can ask the gateway for a tool. Describe a new agent in plain English, give it only the tools it needs, and disable it instantly if something looks wrong."
       chips={[
         <span key="active" className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />{stats.active} active</span>,
         <span key="env" className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">demo environment</span>,
@@ -162,7 +212,7 @@ export default function Agents() {
       <StatCard icon={CheckCircle2} label="Active now" value={stats.active} sub="Allowed to send requests" meta={`${stats.agents ? Math.round(stats.active / stats.agents * 100) : 0}%`} toneName="green" spark={[1, 1, 2, stats.active]} />
       <StatCard icon={Wrench} label="Tool grants" value={stats.grants} sub="Explicitly assigned permissions" meta="Least privilege" toneName="copper" spark={[1, 2, 3, stats.grants]} />
       <StatCard icon={Activity} label="Recorded calls" value={stats.calls} sub={`${stats.denied} blocked before execution`} meta="All agents" toneName="coral" spark={data.reqs.slice(0, 12).map((r) => r.decision === 'ALLOW' ? 2 : 1)} to="/app/gateway" />
-      {bestAgent && <StatCard icon={Award} label="Best agent" value={bestAgent.a.name} sub={`${bestAgent.allowed} allowed / ${bestAgent.total} total calls`} meta="Most allowed" toneName="green" />}
+      {bestAgent && bestAgent.allowed > 0 && <StatCard icon={Award} label="Best agent" value={bestAgent.a.name} sub={`${bestAgent.allowed} allowed / ${bestAgent.total} total calls`} meta="Most allowed" toneName="green" />}
     </div>
 
     <motion.section {...fadeUp} transition={{ delay: .03 }} className="card overflow-hidden">
@@ -235,7 +285,10 @@ export default function Agents() {
     <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {filtered.map((a, i) => {
         const rs = data.reqs.filter((r) => r.agent_id === a.id || r.agent_name === a.name);
-        const allowed = rs.filter((r) => r.decision === 'ALLOW').length; const denied = rs.filter((r) => r.decision === 'DENY').length;
+        const counted = serverAgentCounts[a.id];
+        const allowed = counted ? counted.allowed : rs.filter((r) => r.decision === 'ALLOW').length;
+        const denied = counted ? counted.denied : rs.filter((r) => r.decision === 'DENY').length;
+        const totalCalls = counted ? counted.calls : rs.length;
         const active = a.status === 'active';
         return (
           <motion.article key={a.id} {...fadeUp} transition={{ delay: i * .04 }} className={`card card-shine group relative flex flex-col gap-3 overflow-hidden p-4 transition hover:-translate-y-0.5 hover:border-light-primary/30 ${active ? '' : 'opacity-75'}`}>
@@ -263,7 +316,7 @@ export default function Agents() {
             </div>
 
             <div className="grid grid-cols-3 gap-2 rounded-xl bg-light-surface-container-low p-2.5 text-center dark:bg-dark-surface-container-low">
-              <div><p className="font-display text-lg tabular-nums">{rs.length}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Calls</p></div>
+              <div><p className="font-display text-lg tabular-nums">{totalCalls}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Calls</p></div>
               <div><p className="font-display text-lg tabular-nums text-[#15803D] dark:text-[#86EFAC]">{allowed}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Allowed</p></div>
               <div><p className="font-display text-lg tabular-nums text-[#B91C1C] dark:text-[#FCA5A5]">{denied}</p><p className="text-[9.5px] uppercase tracking-wide text-light-on-surface-variant dark:text-dark-on-surface-variant">Blocked</p></div>
             </div>
@@ -304,29 +357,54 @@ export default function Agents() {
       </div>
     </Panel>
 
-    <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.mode === 'create' ? 'Register an AI agent' : `Edit ${editing?.agent?.name || 'agent'}`}
-      subtitle="Agents can only use the tools you tick here. The gateway denies everything else." wide
+    <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.mode === 'create' ? 'Describe a new agent' : `Edit ${editing?.agent?.name || 'agent'}`}
+      subtitle={editing?.mode === 'create' ? 'Tell me the agent name, what it does and which tools it may use. I will show the settings before saving.' : 'Describe the changes in plain English, or switch to Advanced details to edit the exact fields.'} wide
       footer={<>
         <button onClick={() => setEditing(null)} className="btn-ghost">Cancel</button>
-        <button onClick={save} disabled={busy || !form.name.trim()} className="btn-dark disabled:opacity-60">{busy ? 'Saving…' : editing?.mode === 'create' ? 'Register agent' : 'Save changes'}</button>
+        <button onClick={save} disabled={busy || (mode === 'natural' ? !nlReady : !form.name.trim())} className="btn-dark disabled:opacity-60" aria-busy={busy}>{busy ? 'Saving…' : editing?.mode === 'create' ? 'Register agent' : 'Save changes'}</button>
       </>}>
       <form onSubmit={save} className="flex flex-col gap-4">
         {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-        <Field label="Agent name" hint="This exact name is the identity sent to the gateway."><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. BillingBot" className="input" required /></Field>
-        <Field label="Description"><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} placeholder="What does this agent do?" className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
-        <div>
-          <p className="mb-2 font-label text-label-md">Allowed tools</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {data.tools.map((t) => {
-              const on = form.tools.includes(t.name);
-              return <button type="button" key={t.id} onClick={() => toggleTool(t.name)} className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${on ? 'border-light-primary bg-[#FFF3EE] dark:bg-[#2A1610]' : 'border-light-outline-variant hover:border-light-primary/50 dark:border-dark-outline-variant'}`}>
-                <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-light-primary bg-light-primary text-white' : 'border-light-outline dark:border-dark-outline'}`}>{on && <CheckCircle2 size={11} />}</span>
-                <span><span className="block font-mono text-[11.5px]">{t.name}</span><span className="block text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.sensitivity} sensitivity · {t.description}</span></span>
-              </button>;
-            })}
+        <PlainAdvancedTabs mode={mode} onChange={changeMode} labels={['Plain English', 'Advanced details']} />
+
+        {mode === 'natural' ? (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md">{editing?.mode === 'create' ? 'Describe the agent you want to register' : 'Describe how the agent should change'}</span>
+              <textarea value={nlText} onChange={(e) => { setNlText(e.target.value); setAnswers({}); setMsg(null); }} rows={3} spellCheck
+                placeholder="For example: Create an agent called BillingBot that can read tickets, search customers and send emails. It handles billing questions."
+                className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+            </label>
+            <ExampleChips examples={AGENT_EXAMPLES} onPick={(t) => { setNlText(t); setAnswers({}); setMsg(null); }} disabled={busy} />
+            <InterpreterCard result={nl.result} loading={nl.loading} error={nl.error} onRetry={nl.retry}
+              answers={answers} onAnswer={(field, value) => { setAnswers((a) => ({ ...a, [field]: value })); setMsg(null); }}
+              heading="What I understood"
+              idleHint="Describe the agent in plain English, for example “Create an agent called BillingBot that can read tickets and send emails.” I will show its allowed tools before saving."
+              onPickExample={(t) => { setNlText(t); setAnswers({}); }}
+              submitLabel={editing?.mode === 'create' ? 'Ready to register' : 'Ready to save'} />
+            {editing?.mode === 'edit' && <PlainHint>Saving from this tab replaces the description and allowed tools with what is shown above. The agent's active/disabled status stays the same.</PlainHint>}
           </div>
-        </div>
-        {editing?.mode === 'edit' && <Notice toneName="warning" icon={AlertTriangle}>Changes are audited and apply to the next gateway request. Removing a tool revokes it immediately.</Notice>}
+        ) : (
+          <div className="flex flex-col gap-4">
+            <PlainHint>This is the advanced view. Most agents can be registered faster on the Plain English tab.</PlainHint>
+            <Field label="Agent name" hint="This exact name is the identity sent to the gateway."><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. BillingBot" className="input" required /></Field>
+            <Field label="Description" hint="A short note about what this agent is for."><textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} placeholder="What does this agent do?" className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
+            <div>
+              <p className="mb-1 font-label text-label-md">Allowed tools</p>
+              <p className="mb-2 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Tick only the tools this agent needs. Anything not ticked here is denied by the gateway.</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {data.tools.map((t) => {
+                  const on = form.tools.includes(t.name);
+                  return <button type="button" key={t.id} onClick={() => toggleTool(t.name)} aria-pressed={on} className={`flex items-start gap-2.5 rounded-xl border p-2.5 text-left transition ${on ? 'border-light-primary bg-[#FFF3EE] dark:bg-[#2A1610]' : 'border-light-outline-variant hover:border-light-primary/50 dark:border-dark-outline-variant'}`}>
+                    <span className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? 'border-light-primary bg-light-primary text-white' : 'border-light-outline dark:border-dark-outline'}`}>{on && <CheckCircle2 size={11} />}</span>
+                    <span><span className="block font-mono text-[11.5px]">{t.name}</span><span className="block text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{t.sensitivity} sensitivity · {t.description}</span></span>
+                  </button>;
+                })}
+              </div>
+            </div>
+            {editing?.mode === 'edit' && <Notice toneName="warning" icon={AlertTriangle}>Changes are audited and apply to the next gateway request. Removing a tool revokes it immediately.</Notice>}
+          </div>
+        )}
       </form>
     </Modal>
 
@@ -336,35 +414,43 @@ export default function Agents() {
       <p className="mt-3 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">You can re-enable the agent at any time. Both actions are appended to the audit chain.</p>
     </Modal>
 
-    <Modal open={runnerOpen} onClose={() => setRunnerOpen(false)} title="Run a governed LangGraph task"
-      subtitle="A real ReAct agent proposes the calls. The AIGuard gateway decides, executes and audits every one." wide
+    <Modal open={runnerOpen} onClose={() => setRunnerOpen(false)} title="Run a governed task"
+      subtitle="Describe the task in normal English. The AI agent suggests tool calls, and the AIGuard gateway decides, executes and audits every one." wide
       footer={<>
         <button onClick={() => setRunnerOpen(false)} className="btn-ghost">Close</button>
-        <button onClick={runAgent} disabled={running || !runner.task.trim()} className="btn-dark disabled:opacity-60">
+        <button onClick={runAgent} disabled={running || !runner.task.trim()} className="btn-dark disabled:opacity-60" aria-busy={running}>
           {running ? <><Loader2 size={15} className="animate-spin" />Running…</> : <><Play size={15} />Run agent</>}
         </button>
       </>}>
       <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap gap-1.5">
-          {AGENT_PRESETS.map((p) => (
-            <button key={p.label} type="button" onClick={() => { setRunner({ task: p.task, agent: p.agent }); setRunResult(null); setRunErr(null); }}
-              className="rounded-full border border-light-outline-variant px-2.5 py-1 text-label-sm transition hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant">{p.label}</button>
-          ))}
+        <div>
+          <p className="mb-1.5 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Try an example task</p>
+          <div className="flex flex-wrap gap-1.5">
+            {AGENT_PRESETS.map((p) => (
+              <button key={p.label} type="button" title={p.task} onClick={() => { setRunner({ task: p.task, agent: p.agent }); setRunResult(null); setRunErr(null); }}
+                disabled={running}
+                className="rounded-full border border-light-outline-variant px-2.5 py-1 text-label-sm transition hover:border-light-primary hover:text-light-primary disabled:opacity-50 dark:border-dark-outline-variant">{p.label}</button>
+            ))}
+          </div>
         </div>
 
+        <PlainHint>Write what you want done, just like you would tell a colleague. Each step is checked before any tool runs, so a blocked step never executes.</PlainHint>
+
         <div className="grid gap-3 sm:grid-cols-[190px_1fr]">
-          <Field label="Agent identity" hint="Grants and status are enforced per identity.">
-            <select value={runner.agent} onChange={(e) => setRunner({ ...runner, agent: e.target.value })} className="input">
+          <Field label="Which agent should do it?" hint="Its tool grants and active status are checked on every step.">
+            <select value={runner.agent} onChange={(e) => { setRunner({ ...runner, agent: e.target.value }); setRunResult(null); setRunErr(null); }} className="input">
               {data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}{a.status !== 'active' ? ' (disabled)' : ''}</option>)}
             </select>
           </Field>
-          <Field label="Task" hint="Understands ticket, customer, credit-limit, bulk-export and delete intents — including multi-step sentences.">
-            <textarea value={runner.task} onChange={(e) => setRunner({ ...runner, task: e.target.value })} rows={2}
+          <Field label="What should the agent do?" hint="Plain English. You can mention tickets, customers, credit limits, exports or deleting users — including several steps in one sentence.">
+            <textarea value={runner.task} onChange={(e) => { setRunner({ ...runner, task: e.target.value }); setRunResult(null); setRunErr(null); }} rows={3}
+              placeholder="For example: Read ticket T-1001, then search customer Acme"
               className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
           </Field>
         </div>
 
-        {runErr && <Notice toneName="error">{runErr}</Notice>}
+        {running && <p role="status" className="flex items-center gap-2 rounded-xl bg-light-surface-container-low px-3.5 py-2.5 text-body-sm text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant"><Loader2 size={15} className="animate-spin" />Working on it — the agent is proposing tool calls and the gateway is deciding each one. This can take a few seconds.</p>}
+        {runErr && <Notice toneName="error"><div className="flex flex-wrap items-center justify-between gap-2"><span>{runErr}</span><button type="button" onClick={runAgent} disabled={running} className="inline-flex items-center gap-1 rounded-full border border-current px-2.5 py-1 text-label-sm font-label hover:opacity-80 disabled:opacity-50">Try again</button></div></Notice>}
 
         {runResult && (
           <div className="flex flex-col gap-3 rounded-xl border border-light-outline-variant p-3.5 dark:border-dark-outline-variant">

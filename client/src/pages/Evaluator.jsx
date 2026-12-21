@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot, CheckCircle2, ClipboardList, Clock, FileJson, FlaskConical, Play, Radio,
   RotateCcw, Send, ShieldCheck, XCircle,
@@ -13,22 +13,25 @@ export default function Evaluator() {
   const [current, setCurrent] = useState(null);
   const [evidence, setEvidence] = useState(null);
   const [error, setError] = useState(null);
+  const failedAction = useRef(null);
   const scenarios = useLoad(() => api.evalScenarios(), [], 0);
   const history = useLoad(() => api.evalRuns(), [], 5000);
 
   const run = async (fn, label) => {
-    setRunning(label); setError(null); setCurrent(null);
+    setRunning(label); setError(null); setCurrent(null); failedAction.current = null;
     try {
       const r = await fn(); setCurrent(r); setEvidence(null);
       if (r?.id) api.evalEvidence(r.id).then(setEvidence).catch(() => {});
       history.reload();
     }
-    catch (e) { setError(e); } finally { setRunning(null); }
+    catch (e) { failedAction.current = () => run(fn, label); setError(e); }
+    finally { setRunning(null); }
   };
 
   const reset = async () => {
+    failedAction.current = null;
     try { await api.evalReset(); setCurrent(null); setEvidence(null); history.reload(); }
-    catch (e) { setError(e); }
+    catch (e) { failedAction.current = () => reset(); setError(e); }
   };
 
   const stateTone = (s) => s === 'COMPLETED' ? 'text-[#15803D]' : s === 'FAILED' ? 'text-light-error' : s === 'WAITING_FOR_APPROVAL' ? 'text-[#A16207]' : 'text-light-primary';
@@ -40,10 +43,11 @@ export default function Evaluator() {
       actions={<button onClick={reset} className="chip inline-flex items-center gap-1"><RotateCcw size={13} /> Reset workspace</button>} />
 
     <Notice toneName="info">External tools call real public APIs (GitHub). Sandbox tools produce clearly-labelled fixture data — never presented as live company data. No company data is reachable from this workspace.</Notice>
-    {error && <ErrorBox e={error} />}
+    {error && <ErrorBox e={error} title="That evaluation didn't finish"
+      onRetry={failedAction.current ? () => failedAction.current() : () => { setError(null); history.reload(); }} />}
 
     <Panel icon={ClipboardList} title="Guided test scenarios" subtitle="Each runs through the real agent runtime and governance gateway">
-      {scenarios.loading && !scenarios.data ? <Loading /> : scenarios.error ? <ErrorBox e={scenarios.error} /> : !scenarios.data?.items?.length ? <Empty title="No scenarios" sub="Restart the API to seed evaluator scenarios." /> :
+      {scenarios.loading && !scenarios.data ? <Loading text="Loading guided scenarios…" /> : scenarios.error ? <ErrorBox e={scenarios.error} onRetry={scenarios.reload} /> : !scenarios.data?.items?.length ? <Empty title="No scenarios yet" sub="The evaluator workspace has no guided scenarios. Try refreshing, or describe your own task below." /> :
         <div className="space-y-4">
           {Object.entries(scenarios.data.items.reduce((acc, s) => { (acc[s.group || 'general'] ||= []).push(s); return acc; }, {})).map(([group, items]) => (
             <div key={group}>

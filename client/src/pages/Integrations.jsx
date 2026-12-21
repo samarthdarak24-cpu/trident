@@ -77,7 +77,7 @@ export default function Integrations() {
   useLiveRefresh(reload);
 
   if (loading && !data) return <Page><Loading text="Checking installed SDKs and live counters…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   const native = (data.policy_engines || []).find((engine) => engine.id === 'native');
   const external = data.external_integrations || { count: 0, items: [] };

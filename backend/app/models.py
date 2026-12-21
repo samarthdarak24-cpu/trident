@@ -290,6 +290,46 @@ class SimulatedEmail(Base):
     created_at: Mapped[str] = mapped_column(String(40))
 
 
+class Customer(Base):
+    """Synthetic CRM customer record. Scoped per organization; never real data."""
+    __tablename__ = "customers"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("cus-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    customer_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(160))
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    region: Mapped[str] = mapped_column(String(60), default="")
+    tier: Mapped[str] = mapped_column(String(40), default="standard")
+    credit_limit: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(30), default="active")
+    contacts: Mapped[list] = mapped_column(JSON, default=list)
+    created_at: Mapped[str] = mapped_column(String(40))
+    updated_at: Mapped[str] = mapped_column(String(40))
+    __table_args__ = (UniqueConstraint("organization_id", "customer_id", name="uq_customer_org_customer"),)
+
+
+class SandboxTransfer(Base):
+    """Strictly synthetic transfer ledger. No real money, no payment rail."""
+    __tablename__ = "sandbox_transfers"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, default=lambda: uid("txn-"))
+    organization_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
+    transfer_id: Mapped[str] = mapped_column(String(64), index=True)
+    action_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    approval_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    from_account: Mapped[str] = mapped_column(String(64))
+    to_account: Mapped[str] = mapped_column(String(64))
+    amount_paise: Mapped[int] = mapped_column(Integer)
+    currency: Mapped[str] = mapped_column(String(8), default="INR")
+    idempotency_key: Mapped[str] = mapped_column(String(120), index=True)
+    status: Mapped[str] = mapped_column(String(30), default="posted")
+    label: Mapped[str] = mapped_column(String(160), default="SANDBOX SIMULATION — NO REAL MONEY TRANSFERRED.")
+    reference: Mapped[str] = mapped_column(String(255), default="")
+    receipt_id: Mapped[str] = mapped_column(String(64), default="")
+    created_at: Mapped[str] = mapped_column(String(40))
+    __table_args__ = (UniqueConstraint("organization_id", "idempotency_key", name="uq_sandbox_transfer_org_idem"),)
+
+
 class AgentThread(Base):
     """A persisted agent-workspace conversation."""
     __tablename__ = "agent_threads"

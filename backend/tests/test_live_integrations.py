@@ -121,6 +121,53 @@ def test_provider_status_never_reports_sandbox_as_live(client):
     assert google["status"] == "disconnected"
 
 
+def test_connector_test_persists_honest_status(client, monkeypatch):
+    """Connector tests must persist their result so the UI shows the latest live probe."""
+    from app.api import connectors as connectors_api
+
+    new_company(client, "conntest")
+    github = next(i for i in client.get(f"{API}/connectors").json()["items"] if i["provider"] == "github")
+    assert github["status"] == "configured_untested"
+    assert github["last_test"]["checked_at"] is None
+
+    monkeypatch.setattr(connectors_api, "_github_test", lambda token=None: (True, "Mocked live GitHub check"))
+    r = client.post(f"{API}/connectors/github/test")
+    assert r.status_code == 200, r.text
+    assert r.json()["ok"] is True and r.json()["status"] == "connected_tested"
+    assert r.json()["tested_at"]
+
+    github = next(i for i in client.get(f"{API}/connectors").json()["items"] if i["provider"] == "github")
+    assert github["status"] == "connected_tested"
+    assert github["last_test"]["status"] == "connected_tested"
+    assert github["last_test"]["detail"] == "Mocked live GitHub check"
+    assert github["last_success_at"]
+    providers = client.get(f"{API}/providers").json()["providers"]
+    assert next(p for p in providers if p["provider"] == "github")["status"] == "connected_tested"
+
+    # Saving a credential invalidates the previous live result until it is re-tested.
+    r = client.post(f"{API}/connectors/connect", json={
+        "provider": "github", "display_name": "GitHub", "secret": "tok", "auth_type": "token",
+    })
+    assert r.status_code == 201, r.text
+    github = next(i for i in client.get(f"{API}/connectors").json()["items"] if i["provider"] == "github")
+    assert github["status"] == "configured_untested"
+
+    monkeypatch.setattr(connectors_api, "_github_test", lambda token=None: (True, "Mocked retest"))
+    assert client.post(f"{API}/connectors/github/test").json()["status"] == "connected_tested"
+    disc = client.post(f"{API}/connectors/github/disconnect")
+    assert disc.status_code == 200 and disc.json()["status"] == "disconnected"
+    github = next(i for i in client.get(f"{API}/connectors").json()["items"] if i["provider"] == "github")
+    assert github["status"] == "disconnected"
+    assert github["last_test"]["status"] == "disconnected"
+
+    # A test against an unimplemented/unconfigured provider is recorded honestly.
+    r = client.post(f"{API}/connectors/slack/test")
+    assert r.status_code == 200 and r.json()["ok"] is False and r.json()["status"] == "disconnected"
+    slack = next(i for i in client.get(f"{API}/connectors").json()["items"] if i["provider"] == "slack")
+    assert slack["status"] == "disconnected"
+    assert slack["last_test"]["checked_at"] is not None
+
+
 def test_oauth_state_single_use_and_token_encryption(client):
     body = new_company(client, "oauth")
     org = body["organization"]["id"]

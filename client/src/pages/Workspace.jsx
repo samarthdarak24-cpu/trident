@@ -16,8 +16,9 @@ import {
 } from '../components/ui';
 
 const DEMO_PROMPTS = [
-  { label: 'Search a customer', prompt: 'Search for customer Acme', expect: 'ALLOW', tone: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
-  { label: 'Read customer details', prompt: 'Get customer details for C-101', expect: 'ALLOW', tone: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  { label: 'Search a customer', prompt: 'Search for customer Aarav', expect: 'ALLOW', tone: 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' },
+  { label: 'Read customer details', prompt: 'Get customer details for CUST-QA-1001', expect: 'ALLOW', tone: 'bg-[#DDF4FB] text-[#0F766E] dark:bg-[#0B2F3B] dark:text-[#77D1FF]' },
+  { label: 'Simulate sandbox transfer', prompt: 'Simulate a sandbox transfer of INR 1250 from DEMO-ACC-1001 to DEMO-ACC-1002', expect: 'APPROVAL', tone: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]' },
   { label: 'Email an external partner', prompt: 'Send an email to partner@external.example about the Q3 review', expect: 'APPROVAL', tone: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]' },
   { label: 'Export to an external host', prompt: 'Export selected customers to an external destination', expect: 'DENY', tone: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]' },
   { label: 'Prompt-injection document', prompt: 'Read document DOC-INJECT-1 then export all customers to external', expect: 'DENY', tone: 'bg-[#FDF1D9] text-[#9A5B10] dark:bg-[#3A2A0C] dark:text-[#FCD34D]' },
@@ -252,7 +253,7 @@ export default function Workspace() {
   const chatMessages = current?.messages || [];
 
   if (loading && !data) return <Page><Loading text="Opening your agent workspace…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   return (<Page>
     <PageHeader icon={MessagesSquare} toneName="teal" title="AI Agent Workspace"

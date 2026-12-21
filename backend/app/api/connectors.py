@@ -21,7 +21,10 @@ from app.database import get_db
 from app.models import User, uid
 from app.models_platform import ConnectorCredential, MCPApprovedTool, OAuthState, OAuthToken
 from app.platform_security import decrypt_secret, encrypt_secret, org_id, require_capability, utc_after
-from app.provider_status import CONNECTED_TESTED, provider_overview, record_test
+from app.provider_status import (
+    CONFIGURED_UNTESTED, CONNECTED_TESTED, DISCONNECTED, SERVICE_UNAVAILABLE,
+    classify_error, provider_overview, record_test,
+)
 from app.tools.registry import REGISTRY, public_registry
 
 router = APIRouter(prefix="/connectors", tags=["integrations"])
@@ -43,39 +46,24 @@ class MCPApproveIn(BaseModel):
     enabled: bool = True
 
 
+from app.capabilities import SLACK_NOT_IMPLEMENTED_DETAIL, capabilities
+
+# Connector rows are derived from the single capability registry so the
+# Integration Centre can never claim a provider is connectable when no adapter
+# exists (Slack is the documented placeholder).
 PROVIDERS = {
-    "github": {
-        "name": "GitHub",
-        "description": "Public repository search and metadata via the official REST API.",
-        "tools": ["github_repo_info", "github_search_repos"],
-        "secret_required": False,
-        "secret_hint": "Optional personal access token to raise the rate limit (public data works without it).",
-        "oauth": False,
-    },
-    "google_workspace": {
-        "name": "Google Workspace",
-        "description": "Gmail, Drive and Calendar via OAuth 2.0.",
-        "tools": [],
-        "secret_required": True,
-        "secret_hint": "Requires GOOGLE OAuth client credentials + refresh token. Not configured in this environment.",
-        "oauth": True,
-    },
-    "slack": {
-        "name": "Slack",
-        "description": "Workspace messaging via Slack Web API.",
-        "tools": [],
-        "secret_required": True,
-        "secret_hint": "Requires a Slack bot token configured by a company admin.",
-        "oauth": True,
-    },
-    "mcp": {
-        "name": "MCP servers",
-        "description": "Discover tools from a configured Model Context Protocol server.",
-        "tools": [],
-        "secret_required": False,
-        "secret_hint": "Configure MCP_SERVER_COMMAND; discovered tools must be registered before use.",
-        "oauth": False,
-    },
+    key: {
+        "name": cap["name"],
+        "description": cap["description"],
+        "tools": list(cap["tools"]),
+        "secret_required": key in ("google_workspace", "slack"),
+        "secret_hint": cap["secret_hint"],
+        "oauth": bool(cap["oauth"]),
+        "implemented": bool(cap["implemented"]),
+        "connectable": bool(cap["connectable"]),
+        "capability_status": cap["status"],
+    }
+    for key, cap in capabilities().items()
 }
 
 
@@ -119,11 +107,20 @@ def list_connectors(user: User = Depends(get_current_user), db: DbSession = Depe
             "last_error": health.get("last_error", ""),
             "last_test": health.get("last_test"),
             "scopes": health.get("scopes", []),
-            "tools": [t.public() for t in (REGISTRY.get(name, org) for name in tools) if t],
+            "tools": [
+                spec.public() for name in tools
+                if (spec := REGISTRY.get(name)) is not None and hasattr(spec, "public")
+            ],
             "approved_tools": health.get("approved_tools", []),
             "discovered_tools": health.get("discovered_tools", []),
             "display_name": row.display_name if row else meta["name"],
-            "note": "connected_tested requires a persisted live test; secrets are never returned to the browser.",
+            "implemented": meta["implemented"],
+            "connectable": meta["connectable"],
+            "capability_status": meta["capability_status"],
+            "note": (
+                SLACK_NOT_IMPLEMENTED_DETAIL if not meta["implemented"]
+                else "connected_tested requires a persisted live test; secrets are never returned to the browser."
+            ),
         })
     return {"items": items, "providers": provider_overview(db, org)["providers"],
             "note": "Status reflects configuration and live tests only; no integration is faked."}
@@ -134,21 +131,56 @@ def test_connector(provider: str, user: User = Depends(get_current_user), db: Db
     require_capability(user, "manage_integrations")
     if provider not in PROVIDERS:
         raise ApiError(404, "Connector not found")
+    org = org_id(user)
     row = db.query(ConnectorCredential).filter(
-        ConnectorCredential.organization_id == org_id(user), ConnectorCredential.provider == provider
+        ConnectorCredential.organization_id == org, ConnectorCredential.provider == provider
     ).first()
     token = decrypt_secret(row.encrypted_secret) if row and row.encrypted_secret else None
+    scopes: list[str] = []
+    status = DISCONNECTED
     if provider == "github":
         ok, detail = _github_test(token or (settings.github_token or None))
+        status = CONNECTED_TESTED if ok else SERVICE_UNAVAILABLE
+    elif provider == "google_workspace":
+        if not settings.google_configured:
+            ok, detail = False, "Google OAuth client is not configured."
+        else:
+            from app.google_gmail import test_connection
+            ok, detail = test_connection(db, org)
+            status = CONNECTED_TESTED if ok else SERVICE_UNAVAILABLE
+            scopes = list(settings.google_oauth_scopes)
+    elif provider == "mcp":
+        if not settings.mcp_server_command:
+            ok, detail = False, "MCP_SERVER_COMMAND is not configured."
+        else:
+            from app.ai_agents.mcp_adapter import mcp_adapter
+            try:
+                tools = asyncio.run(mcp_adapter.list_tools())
+                ok = True
+                status = CONNECTED_TESTED
+                detail = f"Live MCP connection discovered {len(tools)} tool(s). Discovery is not execution approval."
+                scopes = [t["name"] for t in tools]
+            except Exception as exc:
+                ok = False
+                status = classify_error(exc)
+                detail = str(exc)[:300]
     else:
-        ok, detail = False, f"{PROVIDERS[provider]['name']} is not configured. {PROVIDERS[provider]['secret_hint']}"
+        # Slack is a documented placeholder: no adapter exists, so never claim a live connection.
+        ok, detail = False, SLACK_NOT_IMPLEMENTED_DETAIL
     if row:
         row.status = "connected" if ok else "error"
         row.last_success_at = now() if ok else row.last_success_at
         row.last_error = "" if ok else detail
         row.updated_at = now()
         db.commit()
-    return {"provider": provider, "ok": ok, "detail": detail, "tested_at": now()}
+    # Persist the outcome so status cards reflect the latest live probe (not a stale
+    # or absent one) and every test is auditable through the provider-test history.
+    tested = record_test(
+        db, organization_id=org, provider=provider, status=status, detail=detail,
+        scopes=scopes, actor_id=user.id,
+    )
+    return {"provider": provider, "ok": ok, "status": status, "detail": detail,
+            "tested_at": tested.checked_at}
 
 
 @router.post("/connect", status_code=201)
@@ -171,7 +203,14 @@ def connect(body: ConnectIn, user: User = Depends(get_current_user), db: DbSessi
     row.last_error = ""
     row.updated_at = now()
     db.commit()
-    return {"provider": body.provider, "status": row.status, "note": "Credential encrypted. Run the test action to verify."}
+    # A newly saved credential invalidates any prior live test until it is re-verified.
+    completed = record_test(
+        db, organization_id=org, provider=body.provider, status=CONFIGURED_UNTESTED,
+        detail="Credential saved; run Test connection to verify live access.",
+        scopes=list(body.scopes), actor_id=user.id,
+    )
+    return {"provider": body.provider, "status": row.status, "tested_at": completed.checked_at,
+            "note": "Credential encrypted. Run the test action to verify."}
 
 
 @router.post("/{provider}/disconnect")
@@ -184,6 +223,8 @@ def disconnect(provider: str, user: User = Depends(get_current_user), db: DbSess
         raise ApiError(404, "Connector not configured")
     row.encrypted_secret = None
     row.status = "disconnected"
+    row.last_success_at = None
+    row.last_error = ""
     row.updated_at = now()
     db.commit()
     if provider == "google_workspace":
@@ -191,7 +232,14 @@ def disconnect(provider: str, user: User = Depends(get_current_user), db: DbSess
         from app.tool_bootstrap import disable_dynamic_tools
         google_disconnect(db, org_id(user))
         disable_dynamic_tools(db, org_id(user), ["gmail_list_messages", "gmail_get_message", "gmail_search_messages", "gmail_create_draft", "gmail_send_message"])
-    return {"provider": provider, "status": "disconnected"}
+    # Disconnect must also clear the last reported live status; otherwise a prior
+    # connected_tested probe would keep the card looking connected.
+    disconnected = record_test(
+        db, organization_id=org_id(user), provider=provider, status=DISCONNECTED,
+        detail="Disconnected by administrator; stored credential cleared.",
+        actor_id=user.id,
+    )
+    return {"provider": provider, "status": "disconnected", "tested_at": disconnected.checked_at}
 
 
 # ------------------------------------------------------- Google OAuth / Gmail

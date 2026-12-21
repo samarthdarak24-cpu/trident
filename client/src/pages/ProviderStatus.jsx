@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Activity, Bot, CheckCircle2, CircleAlert, Clock3, CloudOff, PlugZap, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
 import { Page, PageHeader, Panel, Notice, Loading, Empty, ErrorBox, useLoad } from '../components/ui';
@@ -23,11 +23,13 @@ export default function ProviderStatus() {
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState(null);
   const [error, setError] = useState(null);
+  const failedAction = useRef(null);
 
   const act = async (key, fn) => {
-    setBusy(key); setError(null); setMessage(null);
+    setBusy(key); setError(null); setMessage(null); failedAction.current = null;
     try { const r = await fn(); setMessage(r); data.reload(); }
-    catch (e) { setError(e); } finally { setBusy(''); }
+    catch (e) { failedAction.current = () => act(key, fn); setError(e); }
+    finally { setBusy(''); }
   };
 
   const providers = data.data?.providers || [];
@@ -44,7 +46,8 @@ export default function ProviderStatus() {
       actions={<button className="chip inline-flex items-center gap-1" onClick={() => data.reload()}><RefreshCw size={13} /> Refresh</button>} />
 
     <Notice toneName="info">Sandbox planning is shown as <b>Sandbox planner active</b>, never as live Gemini. A provider becomes <b>Connected and tested</b> only after a successful persisted live call.</Notice>
-    {error && <ErrorBox e={error} />}
+    {error && <ErrorBox e={error} title="That action didn't go through"
+      onRetry={failedAction.current ? () => failedAction.current() : () => { setError(null); data.reload(); }} />}
     {message && <Notice toneName={message.ok === false ? 'warning' : 'success'}>{message.detail || message.note || 'Action completed.'}</Notice>}
     {data.loading && !data.data ? <Loading /> : !providers.length ? <Empty title="No provider data" sub="The provider status endpoint returned no records." /> : (
       <div className="grid gap-4 lg:grid-cols-2">
@@ -59,11 +62,19 @@ export default function ProviderStatus() {
               <button disabled={busy === p.provider} className="chip inline-flex items-center gap-1 disabled:opacity-50"
                 onClick={() => act(p.provider, () => api.testProvider(p.provider))}><Activity size={13} /> Test connection</button>
               {p.provider === 'google_workspace' && <>
-                <button disabled={busy === 'google'} className="chip inline-flex items-center gap-1" onClick={() => act('google', () => api.googleOAuthStart())}>
-                  <CloudOff size={13} /> Connect Google
-                </button>
-                <button disabled={busy === 'google'} className="chip" onClick={() => act('google', () => api.googleRefresh())}>Refresh token</button>
-                <button disabled={busy === 'google'} className="chip" onClick={() => act('google', () => api.googleRevoke())}>Revoke</button>
+                {p.configured ? (
+                  <button disabled={busy === 'google'} className="chip inline-flex items-center gap-1" onClick={() => act('google', () => api.googleOAuthStart())}>
+                    <CloudOff size={13} /> {p.status === 'disconnected' ? 'Connect Google' : 'Reconnect Google'}
+                  </button>
+                ) : (
+                  <span className="chip text-label-sm text-light-on-surface-variant" title="Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI to enable Google sign-in.">Connect Google — not configured</span>
+                )}
+                {/* Token maintenance only makes sense once an OAuth token exists.
+                    Showing these when disconnected produced a confusing 404. */}
+                {p.status !== 'disconnected' && <>
+                  <button disabled={busy === 'google'} className="chip" onClick={() => act('google', () => api.googleRefresh())}>Refresh token</button>
+                  <button disabled={busy === 'google'} className="chip" onClick={() => act('google', () => api.googleRevoke())}>Revoke</button>
+                </>}
               </>}
             </div>
           </div>
@@ -91,10 +102,14 @@ export default function ProviderStatus() {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button disabled={busy === `test-${p.provider}`} className="chip inline-flex items-center gap-1 disabled:opacity-50"
               onClick={() => act(`test-${p.provider}`, () => api.testProvider(p.provider))}><Activity size={13} /> Test connection</button>
-            <button disabled={busy === `select-${p.provider}`} className="chip inline-flex items-center gap-1 disabled:opacity-50"
-              onClick={() => act(`select-${p.provider}`, () => api.selectProvider({ provider: p.provider, model: selectedModels[p.provider] || p.model }))}>
-              Use this provider
-            </button>
+            {p.configured === false ? (
+              <span className="chip text-label-sm text-light-on-surface-variant" title={`Configure ${p.provider} credentials to select it as the live provider.`}>Use this provider — not configured</span>
+            ) : (
+              <button disabled={busy === `select-${p.provider}`} className="chip inline-flex items-center gap-1 disabled:opacity-50"
+                onClick={() => act(`select-${p.provider}`, () => api.selectProvider({ provider: p.provider, model: selectedModels[p.provider] || p.model }))}>
+                Use this provider
+              </button>
+            )}
             {p.provider === 'openrouter' && p.available_models?.length > 0 && (
               <select className="chip" value={selectedModels[p.provider] || ''} onChange={e => setSelectedModels(m => ({ ...m, [p.provider]: e.target.value }))}>
                 <option value="">Use default: {p.model}</option>
@@ -104,9 +119,13 @@ export default function ProviderStatus() {
           </div>
         </div>)}
         <div className="flex flex-wrap items-center gap-2">
-          <input className="chip" placeholder="Verified recipient for Resend test" value={testEmail} onChange={e => setTestEmail(e.target.value)} />
-          <button disabled={busy === 'resend-test' || !testEmail} className="chip disabled:opacity-50"
-            onClick={() => act('resend-test', () => api.resendTestSend({ to: testEmail }))}>Send Resend test email</button>
+          {data.data?.providers?.find(p => p.provider === 'resend')?.configured ? <>
+            <input className="chip" placeholder="Verified recipient for Resend test" value={testEmail} onChange={e => setTestEmail(e.target.value)} />
+            <button disabled={busy === 'resend-test' || !testEmail} className="chip disabled:opacity-50"
+              onClick={() => act('resend-test', () => api.resendTestSend({ to: testEmail }))}>Send Resend test email</button>
+          </> : (
+            <span className="chip text-label-sm text-light-on-surface-variant" title="Set RESEND_API_KEY and RESEND_FROM_EMAIL to enable test email delivery.">Resend test email — not configured</span>
+          )}
         </div>
       </div>
     </Panel>}

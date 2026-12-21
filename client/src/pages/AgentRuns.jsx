@@ -322,7 +322,7 @@ export default function AgentRuns() {
           <button disabled={submitting || !instruction.trim()} className="btn-dark inline-flex items-center gap-2 disabled:opacity-50"><Play size={15} />{submitting ? 'Running…' : 'Run task'}</button>
         </div>
       </form>
-      {error && <div className="mt-3"><ErrorBox e={error} /></div>}
+      {error && <div className="mt-3"><ErrorBox e={error} title="That task didn't run" onRetry={instruction.trim() ? () => submit() : undefined} /></div>}
       {error?.status === 429 && <p className="mt-2 flex items-center gap-1 text-label-sm text-[#A16207]"><CircleAlert size={13} /> Provider rate limit reached. Wait for the quota to reset, then retry — no paid fallback is used in free-only mode.</p>}
     </Panel>
 

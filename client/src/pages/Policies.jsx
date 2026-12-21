@@ -4,7 +4,7 @@ import { motion } from 'framer-motion';
 import {
   Scale, Plus, ShieldCheck, Ban, Hourglass, CheckCircle2, FlaskConical, History, Pencil,
   SearchX, Lock, ArrowRight, AlertTriangle, GitBranch, Layers, Play, RotateCcw,
-  ChevronDown, Info, Sparkles,
+  Info, Sparkles, Wand2, Check,
 } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
@@ -12,6 +12,9 @@ import {
   Page, Loading, ErrorBox, DecisionBadge, StatusPill, PageHeader, StatCard, Panel,
   SearchInput, Modal, Field, Notice, RoleNotice, Empty, Switch, DetailRow, useLoad, fadeUp,
 } from '../components/ui';
+import {
+  useNlInterpreter, ExampleChips, InterpreterCard, PlainAdvancedTabs, PlainHint,
+} from '../components/natural.jsx';
 
 const EFFECTS = {
   DENY: ['bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]', Ban, 'Blocked'],
@@ -28,12 +31,27 @@ const PRECEDENCE = [
   ['6', 'Nothing matched — fail closed', 'DENY'],
 ];
 const PRESET_ARGS = {
-  'pol-bulk-export': { agent: 'OpsBot', tool: 'export_customer_records', args: { scope: 'all', count: 500, destination: 'external' } },
-  'pol-finance-approval': { agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 } },
-  'pol-destructive': { agent: 'OpsBot', tool: 'delete_user', args: { user_id: 'U-22' } },
-  'pol-unassigned': { agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 } },
-  'pol-readonly': { agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' } },
+  'pol-bulk-export': { agent: 'OpsBot', tool: 'export_customer_records', args: { scope: 'all', count: 500, destination: 'external' }, text: 'OpsBot bulk exports all 500 customer records externally' },
+  'pol-finance-approval': { agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, text: 'FinanceBot changes the credit limit for customer C-101 to 5000' },
+  'pol-destructive': { agent: 'OpsBot', tool: 'delete_user', args: { user_id: 'U-22' }, text: 'OpsBot deletes user U-22' },
+  'pol-unassigned': { agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, text: 'SupportBot updates the credit limit for customer C-101 to 5000' },
+  'pol-readonly': { agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' }, text: 'SupportBot reads ticket T-1001' },
 };
+const POLICY_EXAMPLES = [
+  'Block exports of more than 100 customer records',
+  'Require approval when FinanceBot changes a credit limit above 5000',
+  'Allow SupportBot to read tickets',
+  'Deny user deletion',
+  'Require approval for any agent exporting customer records externally',
+];
+const CONDITION_EXAMPLES = ['count is more than 50', 'destination is external', 'format is csv or json', 'subject contains invoice', 'customer_id is C-101'];
+const TEST_REQUEST_EXAMPLES = [
+  'SupportBot reads ticket T-1001',
+  'OpsBot bulk exports all 500 customer records externally',
+  'FinanceBot changes the credit limit for customer C-101 to 5000',
+  'OpsBot deletes user U-22',
+];
+const EMPTY_POLICY_FORM = { name: '', effect: 'DENY', reason_code: 'CUSTOM_DRAFT', rationale: '', match_tool: '', match_agent: '', conditions: '' };
 
 export default function Policies() {
   const { user } = useAuth();
@@ -42,9 +60,16 @@ export default function Policies() {
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [editing, setEditing] = useState(null);
-  const [form, setForm] = useState({ name: '', effect: 'DENY', reason_code: 'CUSTOM_DRAFT', rationale: '', match_tool: '', match_agent: '', conditions: '' });
+  const [form, setForm] = useState(EMPTY_POLICY_FORM);
+  const [formMode, setFormMode] = useState('natural');
+  const [nlText, setNlText] = useState('');
+  const [policyAnswers, setPolicyAnswers] = useState({});
+  const [condText, setCondText] = useState('');
   const [testing, setTesting] = useState(null);
   const [testForm, setTestForm] = useState({ agent: 'SupportBot', tool: 'get_ticket', args: '{\n  "ticket_id": "T-1001"\n}' });
+  const [testMode, setTestMode] = useState('natural');
+  const [testText, setTestText] = useState(PRESET_ARGS['pol-readonly'].text);
+  const [testAnswers, setTestAnswers] = useState({});
   const [testResult, setTestResult] = useState(null);
   const [testErr, setTestErr] = useState('');
   const [history, setHistory] = useState(null);
@@ -52,20 +77,72 @@ export default function Policies() {
   const [msg, setMsg] = useState(null);
   const [busy, setBusy] = useState('');
 
-  const openCreate = () => { setEditing({ mode: 'create' }); setForm({ name: '', effect: 'DENY', reason_code: 'CUSTOM_DRAFT', rationale: '', match_tool: '', match_agent: '', conditions: '' }); setMsg(null); };
-  const openEdit = (p) => { setEditing({ mode: 'edit', policy: p }); setForm({ name: p.name, effect: p.effect, reason_code: p.reason_code, rationale: p.rationale, match_tool: p.match_tool || '', match_agent: p.match_agent || '', conditions: p.conditions ? JSON.stringify(p.conditions, null, 2) : '' }); setMsg(null); };
-  const save = async (e) => {
-    e.preventDefault(); setBusy('save'); setMsg(null);
-    let conditions = {};
-    if (form.conditions.trim()) {
-      try { conditions = JSON.parse(form.conditions); }
-      catch (x) { setMsg({ type: 'error', text: `Conditions must be valid JSON: ${x.message}` }); setBusy(''); return; }
+  const policyNl = useNlInterpreter({ kind: 'policy', text: nlText, answers: policyAnswers, enabled: !!editing && formMode === 'natural' });
+  const policyNlReady = !policyNl.loading && !policyNl.error && !!policyNl.result?.payload && !policyNl.result.missing?.length && !policyNl.result.error;
+  const condNl = useNlInterpreter({
+    kind: 'policy-conditions', text: condText,
+    extra: form.match_tool ? { tool_hint: form.match_tool } : {},
+    enabled: !!editing && formMode === 'manual' && !editing?.policy?.core_rule,
+  });
+  const condNlReady = !condNl.loading && !condNl.error && !!condNl.result?.payload && !condNl.result.error;
+  const testNl = useNlInterpreter({ kind: 'gateway', text: testText, answers: testAnswers, enabled: !!testing && testMode === 'natural' });
+  const testNlReady = !testNl.loading && !testNl.error && !!testNl.result?.payload && !testNl.result.missing?.length && !testNl.result.error;
+
+  const openCreate = () => {
+    setEditing({ mode: 'create' }); setForm(EMPTY_POLICY_FORM);
+    setFormMode('natural'); setNlText(''); setPolicyAnswers({}); setCondText(''); setMsg(null);
+  };
+  const openEdit = (p) => {
+    setEditing({ mode: 'edit', policy: p });
+    setForm({ name: p.name, effect: p.effect, reason_code: p.reason_code, rationale: p.rationale, match_tool: p.match_tool || '', match_agent: p.match_agent || '', conditions: p.conditions ? JSON.stringify(p.conditions, null, 2) : '' });
+    setFormMode('manual'); setNlText(''); setPolicyAnswers({}); setCondText(''); setMsg(null);
+  };
+  const changeFormMode = (next) => {
+    if (next === formMode) return;
+    if (next === 'manual' && formMode === 'natural' && policyNlReady) {
+      const p = policyNl.result.payload;
+      setForm({
+        name: p.name || '', effect: editing?.policy?.core_rule ? form.effect : (p.effect || 'DENY'),
+        reason_code: p.reason_code || 'CUSTOM_DRAFT', rationale: p.rationale || '',
+        match_tool: p.match_tool || '', match_agent: p.match_agent || '',
+        conditions: p.conditions && Object.keys(p.conditions).length ? JSON.stringify(p.conditions, null, 2) : '',
+      });
     }
-    const body = { ...form, match_tool: form.match_tool.trim(), match_agent: form.match_agent.trim(), conditions };
+    setMsg(null); setFormMode(next);
+  };
+  const answerPolicy = (field, value) => { setPolicyAnswers((a) => ({ ...a, [field]: value })); setMsg(null); };
+  const applyConditions = () => {
+    if (!condNlReady) return;
+    setForm((f) => ({ ...f, conditions: JSON.stringify(condNl.result.payload.conditions, null, 2) }));
+    setCondText('');
+  };
+  const save = async (e) => {
+    e?.preventDefault?.();
+    setMsg(null);
+    let body;
+    if (formMode === 'natural') {
+      if (!policyNlReady) {
+        setMsg({ type: 'error', text: policyNl.result?.error || 'Describe the rule in plain English first — I will show what I understood.' });
+        return;
+      }
+      body = { ...policyNl.result.payload };
+    } else {
+      let conditions = {};
+      if (form.conditions.trim()) {
+        try { conditions = JSON.parse(form.conditions); }
+        catch (x) { setMsg({ type: 'error', text: `I couldn't read the conditions JSON: ${x.message}` }); return; }
+      }
+      body = { ...form, match_tool: form.match_tool.trim(), match_agent: form.match_agent.trim(), conditions };
+    }
+    setBusy('save');
     try {
-      if (editing.mode === 'create') await api.createPolicy(body);
-      else await api.patchPolicy(editing.policy.id, body);
-      setMsg({ type: 'success', text: editing.mode === 'create' ? 'Policy created and versioned. It is enforced when enabled and at least one matcher or condition is set.' : 'Policy updated with a new version snapshot.' });
+      if (editing.mode === 'create') {
+        await api.createPolicy(body);
+        setMsg({ type: 'success', text: body.is_enabled === true ? 'Rule created, versioned and enabled in the live evaluator.' : 'Rule created and saved as a draft. Enable it when you want it to affect gateway decisions.' });
+      } else {
+        await api.patchPolicy(editing.policy.id, body);
+        setMsg({ type: 'success', text: body.is_enabled === true ? 'Rule updated and enabled in the live evaluator with a new version snapshot.' : 'Rule updated. A new version snapshot was recorded.' });
+      }
       setEditing(null); reload();
     } catch (x) { setMsg({ type: 'error', text: x.message }); }
     finally { setBusy(''); }
@@ -81,14 +158,39 @@ export default function Policies() {
     finally { setBusy(''); }
   };
   const openTest = (p) => {
-    const preset = PRESET_ARGS[p.id] || { agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' } };
-    setTesting(p); setTestForm({ agent: preset.agent, tool: preset.tool, args: JSON.stringify(preset.args, null, 2) }); setTestResult(null); setTestErr('');
+    const preset = PRESET_ARGS[p.id] || PRESET_ARGS['pol-readonly'];
+    setTesting(p); setTestMode('natural'); setTestText(preset.text); setTestAnswers({});
+    setTestForm({ agent: preset.agent, tool: preset.tool, args: JSON.stringify(preset.args, null, 2) });
+    setTestResult(null); setTestErr('');
   };
+  const changeTestText = (value) => { setTestText(value); setTestAnswers({}); setTestErr(''); setTestResult(null); };
+  const changeTestMode = (next) => {
+    if (next === testMode) return;
+    if (next === 'manual' && testMode === 'natural' && testNlReady) {
+      const p = testNl.result.payload;
+      setTestForm({ agent: p.agent, tool: p.tool, args: JSON.stringify(p.args, null, 2) });
+    }
+    setTestErr(''); setTestResult(null); setTestMode(next);
+  };
+  const answerTest = (field, value) => { setTestAnswers((a) => ({ ...a, [field]: value })); setTestErr(''); setTestResult(null); };
   const runTest = async () => {
     setBusy('test'); setTestErr(''); setTestResult(null);
-    let args;
-    try { args = JSON.parse(testForm.args); } catch (e) { setTestErr(`Invalid JSON: ${e.message}`); setBusy(''); return; }
-    try { setTestResult(await api.testPolicy(testing.id, { agent: testForm.agent, tool: testForm.tool, args })); }
+    let payload;
+    if (testMode === 'natural') {
+      if (!testNlReady) {
+        setTestErr(testNl.result?.error || 'Describe the request in plain English first — I will show what I understood.');
+        setBusy(''); return;
+      }
+      payload = testNl.result.payload;
+    } else {
+      let args;
+      try {
+        args = JSON.parse(testForm.args || '{}');
+        if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('Arguments need to be a JSON object like {"ticket_id": "T-1001"}.');
+      } catch (e) { setTestErr(`I couldn't read the arguments: ${e.message}`); setBusy(''); return; }
+      payload = { agent: testForm.agent, tool: testForm.tool, args };
+    }
+    try { setTestResult(await api.testPolicy(testing.id, payload)); }
     catch (x) { setTestErr(x.message); }
     finally { setBusy(''); }
   };
@@ -111,11 +213,11 @@ export default function Policies() {
   }, [data]);
 
   if (loading && !data) return <Page><Loading text="Loading the policy engine…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   return (<Page>
     <PageHeader icon={Scale} title="Policy Manager" toneName="amber"
-      subtitle="The deterministic rules behind every decision. Precedence is fixed, conflicts fail closed, and a model never authorizes an action."
+      subtitle="Rules that decide whether an agent action is allowed, blocked or needs human approval. Describe a new rule in plain English on this page, check what it will do, then save it."
       chips={[
         <span key="core" className="chip bg-[#FFF3EE] text-[#C4421B] dark:bg-[#2A1610] dark:text-[#FFB199]"><ShieldCheck size={12} />{stats.core} core rules</span>,
         <span key="enabled" className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]">{stats.enabled} active</span>,
@@ -223,40 +325,114 @@ export default function Policies() {
     </Panel>
 
     {/* Create / edit */}
-    <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.mode === 'create' ? 'Create a policy draft' : `Edit ${editing?.policy?.name || 'policy'}`} subtitle="Saved as a new version and recorded in the audit chain." wide
-      footer={<><button onClick={() => setEditing(null)} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy === 'save' || !form.name.trim()} className="btn-dark disabled:opacity-60">{busy === 'save' ? 'Saving…' : editing?.mode === 'create' ? 'Create draft' : 'Save new version'}</button></>}>
+    <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.mode === 'create' ? 'Describe a new policy rule' : `Edit ${editing?.policy?.name || 'policy'}`} subtitle={editing?.mode === 'create' ? 'Tell me what should happen in normal English. I will show you the exact rule before it is saved as a version and recorded in the audit chain.' : 'Changes are saved as a new version and recorded in the audit chain.'} wide
+      footer={<><button onClick={() => setEditing(null)} className="btn-ghost">Cancel</button><button onClick={save} disabled={busy === 'save' || (formMode === 'natural' ? !policyNlReady : !form.name.trim())} className="btn-dark disabled:opacity-60" aria-busy={busy === 'save'}>{busy === 'save' ? 'Saving…' : editing?.mode === 'create' ? (formMode === 'natural' && policyNl.result?.payload?.is_enabled ? 'Create and enable rule' : 'Save rule') : 'Save new version'}</button></>}>
       <form onSubmit={save} className="flex flex-col gap-4">
         {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
-        <Field label="Policy name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Require approval for exports above 50" className="input" required /></Field>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Effect" hint={editing?.policy?.core_rule ? 'Core rule behavior is fixed in the evaluator. Use the activation toggle instead.' : 'Custom effects apply where the matchers below match.'}>
-            <select value={form.effect} onChange={(e) => setForm({ ...form, effect: e.target.value })} disabled={editing?.policy?.core_rule} className="input !rounded-xl disabled:opacity-60">{Object.keys(EFFECTS).map((k) => <option key={k} value={k}>{EFFECTS[k][2]}</option>)}</select>
-          </Field>
-          <Field label="Reason code"><input value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') })} className="input font-mono" /></Field>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Match tool (optional)" hint="Glob pattern, e.g. export_* or get_ticket."><input value={form.match_tool} onChange={(e) => setForm({ ...form, match_tool: e.target.value })} placeholder="export_*" className="input font-mono" /></Field>
-          <Field label="Match agent (optional)" hint="Glob pattern, e.g. SupportBot or *Bot."><input value={form.match_agent} onChange={(e) => setForm({ ...form, match_agent: e.target.value })} placeholder="*Bot" className="input font-mono" /></Field>
-        </div>
-        <Field label="Conditions (optional JSON)" hint='Argument matchers. Supported: equality, {"gt|gte|lt|lte": n}, {"in": [...]}, {"contains": "text"}. Example: {"count": {"gt": 50}}'>
-          <textarea value={form.conditions} onChange={(e) => setForm({ ...form, conditions: e.target.value })} rows={3} spellCheck={false} placeholder={'{\n  "count": { "gt": 50 }\n}'} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
-        </Field>
-        <Field label="Rationale"><textarea value={form.rationale} onChange={(e) => setForm({ ...form, rationale: e.target.value })} rows={3} placeholder="Why does this rule exist?" className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
-        <Notice toneName={editing?.policy?.core_rule ? 'info' : 'warning'}>
-          {editing?.policy?.core_rule ? 'Editing the name or rationale creates a new version. The deterministic behavior stays in the server evaluator.' : 'With a matcher or condition set, this rule is compiled into the evaluator when enabled. Without one it stays an inert, audited draft.'}
-        </Notice>
+
+        {editing?.policy?.core_rule ? (
+          <PlainHint>This is a built-in core rule. Its matching behavior is fixed by the evaluator, so you can only change its name and rationale here.</PlainHint>
+        ) : (
+          <PlainAdvancedTabs mode={formMode} onChange={changeFormMode} labels={['Plain English', 'Advanced details (JSON)']} />
+        )}
+
+        {formMode === 'natural' && !editing?.policy?.core_rule ? (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md">What should this rule do?</span>
+              <textarea value={nlText} onChange={(e) => { setNlText(e.target.value); setPolicyAnswers({}); setMsg(null); }} rows={3} spellCheck
+                placeholder="For example: Block exports of more than 100 customer records"
+                className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+            </label>
+            <ExampleChips examples={POLICY_EXAMPLES} onPick={(t) => { setNlText(t); setPolicyAnswers({}); setMsg(null); }} disabled={busy === 'save'} />
+            <InterpreterCard result={policyNl.result} loading={policyNl.loading} error={policyNl.error} onRetry={policyNl.retry}
+              answers={policyAnswers} onAnswer={answerPolicy}
+              heading="What this rule will do"
+              idleHint="Describe the rule in normal English, for example “Require approval when FinanceBot changes a credit limit above 5000”. I will show the action, target and conditions I understood."
+              onPickExample={(t) => { setNlText(t); setPolicyAnswers({}); }}
+              submitLabel={editing?.mode === 'create' && policyNl.result?.payload?.is_enabled ? 'Ready — will be enabled' : 'Ready to save'} />
+            {editing?.mode === 'edit' && (
+              <PlainHint>This updates the existing rule. Its on/off status stays the same unless you say “enable” in your description, or use the toggle on the policy card.</PlainHint>
+            )}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-4">
+            <Field label="Policy name"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Require approval for large exports" className="input" required /></Field>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="What happens when it matches" hint={editing?.policy?.core_rule ? 'Core rule behavior is fixed in the evaluator. Use the activation toggle instead.' : 'This is what the gateway will do when the rule matches.'}>
+                <select value={form.effect} onChange={(e) => setForm({ ...form, effect: e.target.value })} disabled={editing?.policy?.core_rule} className="input !rounded-xl disabled:opacity-60">{Object.keys(EFFECTS).map((k) => <option key={k} value={k}>{EFFECTS[k][2]}</option>)}</select>
+              </Field>
+              <Field label="Reason code (internal label)" hint="Used in audit records. Uppercase letters, numbers and underscores."><input value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, '_') })} className="input font-mono" /></Field>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Apply to tool (optional)" hint="A tool name like get_ticket, or a pattern like export_* for all export tools."><input value={form.match_tool} onChange={(e) => setForm({ ...form, match_tool: e.target.value })} placeholder="export_*" className="input font-mono" /></Field>
+              <Field label="Apply to agent (optional)" hint="An agent name like SupportBot, or a pattern like *Bot for all bots."><input value={form.match_agent} onChange={(e) => setForm({ ...form, match_agent: e.target.value })} placeholder="*Bot" className="input font-mono" /></Field>
+            </div>
+            <Field label="Extra conditions (advanced JSON, optional)" hint='Only needed if you prefer exact JSON. Example: {"count": {"gt": 50}} means "count is more than 50". The helper below writes this for you.'>
+              <textarea value={form.conditions} onChange={(e) => setForm({ ...form, conditions: e.target.value })} rows={3} spellCheck={false} placeholder={'{\n  "count": { "gt": 50 }\n}'} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+            </Field>
+            {!editing?.policy?.core_rule && (
+              <div className="flex flex-col gap-3 rounded-xl border border-light-outline-variant bg-light-surface-container-low/60 p-3.5 dark:border-dark-outline-variant dark:bg-dark-surface-container-low/60">
+                <div>
+                  <p className="flex items-center gap-1.5 font-label text-label-lg"><Wand2 size={14} className="text-light-primary dark:text-dark-primary" />Describe a condition in plain English</p>
+                  <p className="mt-0.5 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Optional helper: type a condition and press “Use this condition” to add it above.</p>
+                </div>
+                <input value={condText} onChange={(e) => setCondText(e.target.value)} placeholder="For example: count is more than 50" aria-label="Describe a condition in plain English" className="input !rounded-xl" />
+                <ExampleChips examples={CONDITION_EXAMPLES} onPick={setCondText} label="Condition examples" disabled={busy === 'save'} />
+                {condNl.loading && <p className="flex items-center gap-1.5 text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant"><span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />Understanding…</p>}
+                {!condNl.loading && (condNl.error || condNl.result?.error) && <Notice toneName="warning">{condNl.error || condNl.result.error}</Notice>}
+                {condNlReady && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#A7F3E5] bg-[#E8FAF6]/70 px-3 py-2.5 dark:border-[#115E57] dark:bg-[#063B36]/40">
+                    <div className="min-w-0">
+                      <p className="text-body-sm font-label">{condNl.result.summary}</p>
+                      {!!condNl.result.details?.length && <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{condNl.result.details.map((d) => `${d.label}: ${d.value}`).join(' · ')}</p>}
+                    </div>
+                    <button type="button" onClick={applyConditions} className="inline-flex items-center gap-1.5 rounded-full bg-light-primary px-3 py-1.5 text-label-sm font-label text-white transition hover:opacity-90"><Check size={13} />Use this condition</button>
+                  </div>
+                )}
+                {condNl.result?.assumptions?.length > 0 && condNlReady && <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Defaults applied: {condNl.result.assumptions.join(' ')}</p>}
+              </div>
+            )}
+            <Field label="Rationale"><textarea value={form.rationale} onChange={(e) => setForm({ ...form, rationale: e.target.value })} rows={3} placeholder="Why does this rule exist? (shown in the audit trail)" className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
+            <Notice toneName={editing?.policy?.core_rule ? 'info' : 'warning'}>
+              {editing?.policy?.core_rule ? 'Editing the name or rationale creates a new version. The deterministic behavior stays in the server evaluator.' : 'With a matcher or condition set, this rule is used by the evaluator once it is enabled. Without one it stays an inert, audited draft.'}
+            </Notice>
+          </div>
+        )}
       </form>
     </Modal>
 
     {/* Test */}
-    <Modal open={!!testing} onClose={() => setTesting(null)} title={`Test ${testing?.name || 'policy'}`} subtitle="Dry run against the real deterministic evaluator. No request is stored and no tool is called." wide
-      footer={<><button onClick={() => setTesting(null)} className="btn-ghost">Close</button><button onClick={runTest} disabled={busy === 'test'} className="btn-dark disabled:opacity-60">{busy === 'test' ? 'Evaluating…' : <><FlaskConical size={15} />Run dry run</>}</button></>}>
+    <Modal open={!!testing} onClose={() => setTesting(null)} title={`Test ${testing?.name || 'policy'}`} subtitle="Dry run only: describe a request in plain English. No request is stored and no tool is called." wide
+      footer={<><button onClick={() => setTesting(null)} className="btn-ghost">Close</button><button onClick={runTest} disabled={busy === 'test' || (testMode === 'natural' && !testNlReady)} className="btn-dark disabled:opacity-60" aria-busy={busy === 'test'}>{busy === 'test' ? 'Evaluating…' : <><FlaskConical size={15} />Run dry run</>}</button></>}>
       {testing && <div className="flex flex-col gap-4">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Agent"><select value={testForm.agent} onChange={(e) => setTestForm({ ...testForm, agent: e.target.value })} className="input !rounded-xl">{data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}</select></Field>
-          <Field label="Tool"><select value={testForm.tool} onChange={(e) => setTestForm({ ...testForm, tool: e.target.value })} className="input !rounded-xl">{data.tools.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}<option value="unknown_tool">unknown_tool</option></select></Field>
-        </div>
-        <Field label="Arguments (JSON)"><textarea value={testForm.args} onChange={(e) => setTestForm({ ...testForm, args: e.target.value })} rows={4} spellCheck={false} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
+        <PlainAdvancedTabs mode={testMode} onChange={changeTestMode} labels={['Plain English', 'Advanced details (JSON)']} />
+        {testMode === 'natural' ? (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md">Describe a request to test</span>
+              <textarea value={testText} onChange={(e) => changeTestText(e.target.value)} rows={2} spellCheck
+                placeholder="For example: SupportBot reads ticket T-1001"
+                className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+            </label>
+            <ExampleChips examples={TEST_REQUEST_EXAMPLES} onPick={changeTestText} label="Try an example request" disabled={busy === 'test'} />
+            <InterpreterCard result={testNl.result} loading={testNl.loading} error={testNl.error} onRetry={testNl.retry}
+              answers={testAnswers} onAnswer={answerTest}
+              heading="What I will test"
+              idleHint="Describe the agent action you want to dry-run against this policy."
+              onPickExample={changeTestText}
+              submitLabel="Ready to dry-run" />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <PlainHint>This is the advanced view. Most checks are easier to describe in plain English.</PlainHint>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Agent"><select value={testForm.agent} onChange={(e) => { setTestForm({ ...testForm, agent: e.target.value }); setTestResult(null); }} className="input !rounded-xl">{data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}</option>)}</select></Field>
+              <Field label="Tool"><select value={testForm.tool} onChange={(e) => { setTestForm({ ...testForm, tool: e.target.value }); setTestResult(null); }} className="input !rounded-xl">{data.tools.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}<option value="unknown_tool">unknown_tool</option></select></Field>
+            </div>
+            <Field label="Arguments (advanced JSON)"><textarea value={testForm.args} onChange={(e) => { setTestForm({ ...testForm, args: e.target.value }); setTestResult(null); }} rows={4} spellCheck={false} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" /></Field>
+          </div>
+        )}
         {testErr && <Notice toneName="error">{testErr}</Notice>}
         {testResult && <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col gap-2 rounded-xl border border-light-outline-variant p-4 dark:border-dark-outline-variant">
           <div className="flex flex-wrap items-center gap-2"><DecisionBadge d={testResult.decision.decision} /><span className="font-mono text-[11px] text-light-on-surface-variant dark:text-dark-on-surface-variant">{testResult.decision.reason_code}</span><span className="chip ml-auto bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">Tool not called</span></div>

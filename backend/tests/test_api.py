@@ -325,10 +325,10 @@ def test_full_security_lab_passes(admin):
     run = admin.post(f"{API}/security-tests/run", json={})
     assert run.status_code == 200
     body = run.json()
-    assert body["total"] == 13
+    assert body["total"] == 14
     assert body["passed"] == body["total"], [(r["label"], r["actual"], r["expected"]) for r in body["results"] if not r["pass"]]
     persisted = admin.get(f"{API}/security-tests/runs/{body['id']}")
-    assert persisted.status_code == 200 and len(persisted.json()["results"]) == 13
+    assert persisted.status_code == 200 and len(persisted.json()["results"]) == 14
 
 
 # ---------------------------------------------------------------- users / policies

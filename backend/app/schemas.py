@@ -125,5 +125,11 @@ class NotificationPatch(Loose):
     read: bool = True
 
 
+class NLInterpretIn(Loose):
+    text: str = ""
+    answers: dict | None = None
+    tool_hint: str | None = None
+
+
 class AnchorIn(Loose):
     note: str = ""

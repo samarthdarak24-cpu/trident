@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CheckCircle2, KeyRound, Plug, RefreshCw, ShieldCheck, Unplug, Wrench, XCircle } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
 import { Page, PageHeader, Panel, Notice, Loading, ErrorBox, useLoad } from '../components/ui';
@@ -15,6 +15,7 @@ const TONE = {
   rate_limit: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
   service_unavailable: 'bg-[#FEE2E2] text-[#B91C1C] dark:bg-[#3A1010] dark:text-[#FCA5A5]',
   sandbox_planner_active: 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]',
+  'not-implemented': 'bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container',
 };
 
 export default function ConnectorCentre() {
@@ -22,24 +23,32 @@ export default function ConnectorCentre() {
   const registry = useLoad(() => api.toolRegistry(), [], 0);
   const [testing, setTesting] = useState(null); const [result, setResult] = useState(null); const [err, setErr] = useState(null);
   const [secretFor, setSecretFor] = useState(null); const [secret, setSecret] = useState('');
+  const failedAction = useRef(null);
+  // Every action clears the previous failure and records itself so "Try again"
+  // can re-run the exact operation that failed instead of merely reloading data.
+  const run = async (fn) => { setErr(null); failedAction.current = null; try { await fn(); } catch (e) { failedAction.current = () => run(fn); setErr(e); } };
 
-  const test = async (p) => { setTesting(p); setErr(null); setResult(null); try { const r = await api.testConnector(p); setResult({ provider: p, ...r }); connectors.reload(); } catch (e) { setErr(e); } finally { setTesting(null); } };
-  const connect = async (p) => { setErr(null); try { await api.connect({ provider: p, display_name: p, secret, auth_type: 'token' }); setSecret(''); setSecretFor(null); connectors.reload(); } catch (e) { setErr(e); } };
-  const disconnect = async (p) => { setErr(null); try { await api.disconnect(p); connectors.reload(); } catch (e) { setErr(e); } };
-  const googleConnect = async () => { setErr(null); try { const r = await api.googleOAuthStart(); window.location.href = r.authorization_url; } catch (e) { setErr(e); } };
-  const mcpDiscover = async () => { setErr(null); try { const r = await api.mcpDiscover(); setResult({ provider: 'mcp', ok: true, detail: `Discovered ${r.tools?.length || 0} tool(s); none executable until approved.` }); connectors.reload(); } catch (e) { setErr(e); } };
-  const mcpApprove = async (toolName) => { setErr(null); try { await api.mcpApprove(toolName, { risk: 'medium', permission: 'read_public_data', approved: true, enabled: true }); setResult({ provider: 'mcp', ok: true, detail: `Approved MCP tool ${toolName} for governed execution.` }); connectors.reload(); registry.reload(); } catch (e) { setErr(e); } };
+  const test = async (p) => { setTesting(p); setResult(null); await run(async () => { const r = await api.testConnector(p); setResult({ provider: p, ...r }); connectors.reload(); }); setTesting(null); };
+  const connect = async (p) => { await run(async () => { await api.connect({ provider: p, display_name: p, secret, auth_type: 'token' }); setSecret(''); setSecretFor(null); connectors.reload(); }); };
+  const disconnect = async (p) => { await run(async () => { await api.disconnect(p); connectors.reload(); }); };
+  const googleConnect = async () => { await run(async () => { const r = await api.googleOAuthStart(); window.location.href = r.authorization_url; }); };
+  const mcpDiscover = async () => { await run(async () => { const r = await api.mcpDiscover(); setResult({ provider: 'mcp', ok: true, detail: `Discovered ${r.tools?.length || 0} tool(s); none executable until approved.` }); connectors.reload(); }); };
+  const mcpApprove = async (toolName) => { await run(async () => { await api.mcpApprove(toolName, { risk: 'medium', permission: 'read_public_data', approved: true, enabled: true }); setResult({ provider: 'mcp', ok: true, detail: `Approved MCP tool ${toolName} for governed execution.` }); connectors.reload(); registry.reload(); }); };
 
   return <Page>
     <PageHeader icon={Plug} title="Integration centre" toneName="teal"
       subtitle="Connect business services. Connection status reflects configuration and live tests only — nothing is presented as connected without evidence."
       chips={[<span className="chip" key="enc">Encrypted credentials</span>, <span className="chip" key="scope">Tenant-scoped</span>]} />
-    {err && <ErrorBox e={err} />}
+    {err && <ErrorBox e={err} title="That action didn't go through"
+      onRetry={failedAction.current ? () => failedAction.current() : connectors.reload} />}
+    {connectors.error && <ErrorBox e={connectors.error} title="We couldn't load the integrations" onRetry={connectors.reload} />}
+    {registry.error && <ErrorBox e={registry.error} title="We couldn't load the tool registry" onRetry={registry.reload} />}
     {result && <Notice toneName={result.ok ? 'success' : 'error'}>{result.provider}: {result.detail}</Notice>}
 
     <div className="grid gap-gutter-lg lg:grid-cols-2">
       {connectors.loading && !connectors.data ? <Loading /> : connectors.data?.items?.map((c) => <Panel key={c.provider} icon={Plug} title={c.name} subtitle={c.description}
         actions={<span className={`chip ${TONE[c.status] || TONE.disconnected}`}>{c.status}</span>}>
+        {c.implemented === false && <p className="mb-2 rounded-lg bg-light-surface-container-low px-2.5 py-1.5 text-label-sm text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">Not implemented in this build — configuring credentials cannot create a connection.</p>}
         <div className="flex flex-wrap gap-2 text-label-sm">
           <span className="chip">auth: {c.authentication}</span>
           {c.live_ready && <span className="chip">live API reachable without credentials</span>}
@@ -57,7 +66,7 @@ export default function ConnectorCentre() {
           <button onClick={() => test(c.provider)} disabled={testing === c.provider} className="chip inline-flex items-center gap-1 hover:border-light-primary"><RefreshCw size={12} />{testing === c.provider ? 'Testing…' : 'Test connection'}</button>
           {c.provider === 'google_workspace' && <button onClick={googleConnect} className="chip inline-flex items-center gap-1 hover:border-light-primary"><KeyRound size={12} />Connect Google OAuth</button>}
           {c.provider === 'mcp' && <button onClick={mcpDiscover} className="chip inline-flex items-center gap-1 hover:border-light-primary"><Wrench size={12} />Discover MCP tools</button>}
-          <button onClick={() => setSecretFor(secretFor === c.provider ? null : c.provider)} className="chip inline-flex items-center gap-1 hover:border-light-primary"><KeyRound size={12} />{c.configured ? 'Update credential' : 'Configure'}</button>
+          {c.implemented !== false && <button onClick={() => setSecretFor(secretFor === c.provider ? null : c.provider)} className="chip inline-flex items-center gap-1 hover:border-light-primary"><KeyRound size={12} />{c.configured ? 'Update credential' : 'Configure'}</button>}
           {c.configured && <button onClick={() => disconnect(c.provider)} className="chip inline-flex items-center gap-1 hover:border-light-primary"><Unplug size={12} /> Disconnect</button>}
         </div>
         {secretFor === c.provider && <div className="mt-3 flex flex-col gap-2 rounded-xl border border-light-outline-variant p-3 dark:border-dark-outline-variant">
@@ -72,6 +81,6 @@ export default function ConnectorCentre() {
         <tbody>{registry.data?.tools?.map((t) => <tr key={t.name} className="border-b border-light-outline-variant/60 last:border-0 dark:border-dark-outline-variant/60"><td className="py-2 font-mono text-[11px]">{t.name}</td><td>{t.provider}</td><td>{t.risk}</td><td>{t.verification}</td><td>{t.synthetic ? <span className="chip text-[10px]">sandbox</span> : <span className="chip bg-[#DCFCE7] text-[#15803D] text-[10px]">real API</span>}</td></tr>)}</tbody>
       </table></div>}
     </Panel>
-    <Notice toneName="info"><ShieldCheck size={14} className="inline" /> Credentials are encrypted at rest and never returned to the browser. Google Workspace, Slack and others show disconnected until an administrator configures OAuth credentials.</Notice>
+    <Notice toneName="info"><ShieldCheck size={14} className="inline" /> Credentials are encrypted at rest and never returned to the browser. Google Workspace requires OAuth credentials. Slack is <b>not implemented</b> in this build — it is a placeholder row and cannot be connected by configuring a token.</Notice>
   </Page>;
 }

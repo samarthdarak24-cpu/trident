@@ -112,7 +112,7 @@ export default function Audit() {
   };
 
   if (loading && !data) return <Page><Loading text="Loading the audit chain…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   return (<Page>
     <PageHeader icon={ScrollText} title="Audit & Integrity" toneName="copper"

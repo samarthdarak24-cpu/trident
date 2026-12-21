@@ -44,6 +44,10 @@ class PlanResult:
     model: str
     provider: str
     mode: str = "live"
+    latency_ms: int = 0
+    attempts: int = 1
+    repair_attempts: int = 0
+    error: str = ""
 
 
 @dataclass
@@ -53,6 +57,22 @@ class ResponseResult:
     model: str
     provider: str
     mode: str = "live"
+    latency_ms: int = 0
+
+
+def _merge_usage(a: dict, b: dict) -> dict:
+    """Add token counters from two provider calls without losing metadata."""
+    out = dict(a)
+    for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        out[key] = int(a.get(key, 0) or 0) + int(b.get(key, 0) or 0)
+    if "cost" in a or "cost" in b:
+        try:
+            out["cost"] = float(a.get("cost", 0) or 0) + float(b.get("cost", 0) or 0)
+        except (TypeError, ValueError):
+            pass
+    if b.get("provider") and not out.get("provider"):
+        out["provider"] = b["provider"]
+    return out
 
 
 class BaseProvider(ABC):
@@ -123,12 +143,14 @@ class GeminiProvider(BaseProvider):
     def generate_plan(self, *, instruction: str, tools: list[dict], context: dict | None = None,
                       model: str | None = None) -> PlanResult:
         chosen = model or settings.gemini_model
+        started = time.perf_counter()
         try:
             plan = gemini_adapter.generate_plan(instruction=instruction, tools=tools, context=context, model=chosen)
         except GeminiError as exc:
             raise ProviderError(f"Gemini plan failed: {exc}") from exc
         return PlanResult(plan=plan, usage={"provider": GEMINI, "cost": 0, "source": "sdk-not-metered"},
-                          model=chosen, provider=GEMINI)
+                          model=chosen, provider=GEMINI,
+                          latency_ms=max(0, round((time.perf_counter() - started) * 1000)))
 
     def generate_response(self, *, instruction: str, context: dict | None = None,
                           model: str | None = None) -> ResponseResult:
@@ -282,30 +304,62 @@ class OpenRouterProvider(BaseProvider):
 
     def generate_plan(self, *, instruction: str, tools: list[dict], context: dict | None = None,
                       model: str | None = None) -> PlanResult:
+        from app.agent_runtime.plan_parser import MAX_REPAIR_ATTEMPTS, PlanParseError, parse_plan_text
+
         model = model or settings.openrouter_model
         info = self._assert_free(model)
+        started = time.perf_counter()
         schema_hint = {"objective": "string", "steps": [{"action": "string", "tool": "string",
                        "arguments": "object", "reason": "string"}]}
         payload = {"instruction": instruction[:4000], "available_tools": tools,
                    "company_context": (context or {}).get("long_term", []),
                    "previous_tasks": (context or {}).get("task_memory", [])}
-        text, usage = self._completion(
-            model=model,
-            messages=[
-                {"role": "system", "content": (
-                    "You produce JSON plans only. Never execute tools. Never invent repository names, "
-                    "IDs, URLs, facts or tool results. Use github_research_readme when the task asks to "
-                    "find/search/discover a repository without giving an explicit owner/name; use "
-                    "github_get_readme only when the user supplied the exact owner/name. Every argument "
-                    "must come from the task text or a previous real tool result."
-                )},
-                {"role": "user", "content": json.dumps(payload) + "\nReturn JSON shaped like " + json.dumps(schema_hint)},
-            ],
-            response_format=None if info.get("supports_tools") else {"type": "json_object"},
+        system = (
+            "You produce JSON plans only. Never execute tools. Never invent repository names, "
+            "IDs, URLs, facts or tool results. Use github_research_readme when the task asks to "
+            "find/search/discover a repository without giving an explicit owner/name; use "
+            "github_get_readme only when the user supplied the exact owner/name. Every argument "
+            "must come from the task text or a previous real tool result. Return ONLY a JSON "
+            "object shaped like {\"objective\": string, \"steps\": [{action, tool, arguments, reason}]}."
         )
-        from app.ai_agents.gemini_adapter import parse_plan_response
-        plan = parse_plan_response(text)
-        return PlanResult(plan=plan, usage=usage, model=model, provider=OPENROUTER)
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": json.dumps(payload) + "\nReturn JSON shaped like " + json.dumps(schema_hint)},
+        ]
+        response_format = None if info.get("supports_tools") else {"type": "json_object"}
+        total_usage: dict = {}
+        last_error: Exception | None = None
+        attempts = 0
+        for attempt in range(MAX_REPAIR_ATTEMPTS + 1):
+            attempts += 1
+            text, usage = self._completion(
+                model=model, messages=messages, response_format=response_format,
+            )
+            total_usage = _merge_usage(total_usage, usage)
+            try:
+                plan = parse_plan_text(text, max_steps=settings.max_plan_steps)
+            except PlanParseError as exc:
+                last_error = exc
+                if attempt >= MAX_REPAIR_ATTEMPTS:
+                    break
+                messages = [
+                    *messages,
+                    {"role": "assistant", "content": text[:4000]},
+                    {"role": "user", "content": (
+                        f"Your previous reply was invalid: {exc}. Return ONLY the corrected JSON "
+                        "object with an objective string and a steps array. No prose, no markdown."
+                    )},
+                ]
+                continue
+            return PlanResult(
+                plan=plan, usage=total_usage, model=model, provider=OPENROUTER,
+                latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+                attempts=attempts, repair_attempts=attempts - 1,
+            )
+        raise ProviderError(
+            f"OpenRouter plan could not be parsed after {attempts} attempt(s) "
+            f"(max {MAX_REPAIR_ATTEMPTS} repair attempts): {last_error}"
+        )
 
     def generate_response(self, *, instruction: str, context: dict | None = None,
                           model: str | None = None) -> ResponseResult:
@@ -429,6 +483,9 @@ class OllamaProvider(BaseProvider):
 
     def generate_plan(self, *, instruction: str, tools: list[dict], context: dict | None = None,
                       model: str | None = None) -> PlanResult:
+        from app.agent_runtime.plan_parser import MAX_REPAIR_ATTEMPTS, PlanParseError, parse_plan_text
+
+        started = time.perf_counter()
         info = self.health_check(model)
         if not info["ok"]:
             raise ProviderError(info["detail"])
@@ -448,31 +505,47 @@ class OllamaProvider(BaseProvider):
             "prefer exactly two steps: github_research_readme, then create_report."
         )
         user = json.dumps(payload) + "\nReturn JSON shaped like " + json.dumps(schema_hint)
-        text, usage = self._chat(
-            info["model"],
-            [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            fmt_json=True,
-        )
-        if not text:
-            raise ProviderError("Ollama returned an empty plan response.")
-        from app.ai_agents.gemini_adapter import parse_plan_response
-
-        try:
-            plan = parse_plan_response(text)
-        except Exception:
-            # One corrective retry for small local models; a second failure
-            # propagates and the run is labelled sandbox-fallback upstream.
-            text2, usage2 = self._chat(
-                info["model"],
-                [{"role": "system", "content": system},
-                 {"role": "user", "content": user + "\nYour previous reply was not valid JSON with a steps array. Return only the JSON object, no prose."}],
-                fmt_json=True,
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        usage: dict = {}
+        attempts = 0
+        last_error: Exception | None = None
+        for attempt in range(MAX_REPAIR_ATTEMPTS + 1):
+            attempts += 1
+            text, call_usage = self._chat(info["model"], messages, fmt_json=True)
+            usage = _merge_usage(usage, call_usage)
+            if not text:
+                last_error = ProviderError("Ollama returned an empty plan response.")
+                if attempt >= MAX_REPAIR_ATTEMPTS:
+                    break
+                messages = [
+                    *messages,
+                    {"role": "user", "content": "Your previous reply was empty. Return ONLY the JSON object, no prose."},
+                ]
+                continue
+            try:
+                plan = parse_plan_text(text, max_steps=settings.max_plan_steps)
+            except PlanParseError as exc:
+                last_error = exc
+                if attempt >= MAX_REPAIR_ATTEMPTS:
+                    break
+                messages = [
+                    *messages,
+                    {"role": "assistant", "content": text[:4000]},
+                    {"role": "user", "content": (
+                        f"Your previous reply was not valid JSON with a steps array ({exc}). "
+                        "Return only the JSON object, no prose."
+                    )},
+                ]
+                continue
+            return PlanResult(
+                plan=plan, usage=usage, model=info["model"], provider=OLLAMA, mode="local",
+                latency_ms=max(0, round((time.perf_counter() - started) * 1000)),
+                attempts=attempts, repair_attempts=attempts - 1,
             )
-            usage = self._merge_usage(usage, usage2)
-            if not text2:
-                raise ProviderError("Ollama returned an empty plan response on retry.")
-            plan = parse_plan_response(text2)
-        return PlanResult(plan=plan, usage=usage, model=info["model"], provider=OLLAMA, mode="local")
+        raise ProviderError(
+            f"Ollama plan could not be parsed after {attempts} attempt(s) "
+            f"(max {MAX_REPAIR_ATTEMPTS} repair attempts): {last_error}"
+        )
 
     def generate_response(self, *, instruction: str, context: dict | None = None,
                           model: str | None = None) -> ResponseResult:

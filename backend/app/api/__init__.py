@@ -12,6 +12,7 @@ from app.api.events import router as events_router
 from app.api.gateway import gateway as gateway_router
 from app.api.gateway import requests_router
 from app.api.health import router as health_router
+from app.api.nl import router as nl_router
 from app.api.integrations import router as integrations_router
 from app.api.policies import router as policies_router
 from app.api.registry import router as registry_router
@@ -31,6 +32,6 @@ for router in (
     gateway_router, requests_router, approvals_router, audit_router, reports_router,
     testing_router, users_router, notifications_router, ai_agents_router, workspace_router,
     events_router, integrations_router, runs_router, connectors_router, evaluations_router,
-    accounts_router, platform_admin_router, providers_router,
+    accounts_router, platform_admin_router, providers_router, nl_router,
 ):
     api_router.include_router(router)

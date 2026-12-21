@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session as DbSession
 
 from app.ai_agents.gemini_adapter import gemini_adapter
 from app.ai_agents.mcp_adapter import mcp_adapter
+from app.capabilities import SLACK_NOT_IMPLEMENTED_DETAIL
 from app.core.config import settings
 from app.core.exceptions import ApiError
 from app.core.security import get_current_user
@@ -77,13 +78,26 @@ def list_providers(user: User = Depends(get_current_user), db: DbSession = Depen
     return data
 
 
+# Per-provider default models for selection when the caller omits "model".
+# ACTIVE_AI_PROVIDER is a *provider name* (e.g. "ollama"), never a model id —
+# using it as a model fallback made "select ollama" fail with
+# "Model ollama is not installed locally" for any direct API caller.
+_DEFAULT_MODELS = {
+    "ollama": "ollama_model",
+    "openrouter": "openrouter_model",
+    "gemini": "gemini_model",
+}
+
+
 @router.put("/select")
 def select_ai_provider(body: dict, user: User = Depends(get_current_user), db: DbSession = Depends(get_db)):
     from app.provider_manager import ProviderError, select_provider
     require_capability(user, "manage_integrations")
     try:
-        row = select_provider(db, organization_id=org_id(user), provider=body["provider"],
-                              model=body.get("model") or settings.active_ai_provider,
+        provider = body["provider"]
+        default_model = getattr(settings, _DEFAULT_MODELS.get(provider, ""), "") or ""
+        row = select_provider(db, organization_id=org_id(user), provider=provider,
+                              model=body.get("model") or default_model,
                               selected_by=user.id)
     except (ProviderError, KeyError) as exc:
         raise ApiError(400, str(exc))
@@ -197,7 +211,7 @@ def test_provider(provider: str, user: User = Depends(get_current_user), db: DbS
             )
             detail = health["detail"]
         elif provider == "slack":
-            status, detail = DISCONNECTED, "Slack adapter is not implemented; no live connection is claimed."
+            status, detail = DISCONNECTED, SLACK_NOT_IMPLEMENTED_DETAIL
         else:
             raise ApiError(404, "Unknown provider")
     except Exception as exc:

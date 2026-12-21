@@ -172,7 +172,7 @@ export default function Settings() {
           <button onClick={reload} className="inline-flex items-center gap-1 rounded-full border border-light-outline-variant px-3 py-1.5 text-label-sm font-label transition hover:border-light-primary hover:text-light-primary dark:border-dark-outline-variant"><RefreshCw size={13} />Re-check</button>
         </div>
         {loading && !data && <Loading text="Checking the backend…" />}
-        {err && <ErrorBox e={err} />}
+        {err && <ErrorBox e={err} title="We couldn't check the system health" onRetry={reload} />}
         {data?.health && <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className={`chip ${data.health.status === 'ok' ? 'bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]' : 'bg-[#FEF9C3] text-[#A16207] dark:bg-[#33270A] dark:text-[#FDE047]'}`}><span className={`h-1.5 w-1.5 rounded-full ${data.health.status === 'ok' ? 'animate-pulse bg-emerald-500' : 'bg-amber-500'}`} />{data.health.status === 'ok' ? 'Operational' : 'Degraded'}</span>

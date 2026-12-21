@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session as DbSession
 from app.ai_agents.langgraph_adapter import langgraph_adapter
 from app.ai_agents.mcp_adapter import mcp_adapter
 from app.ai_agents.openai_adapter import openai_adapter
-from app.audit import verify_anchors, verify_chain
+from app.audit import audit_snapshot, verify_anchors, verify_chain
+from app.capabilities import capabilities
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.database import get_db
@@ -64,6 +65,7 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
     policies = db.query(Policy).filter(Policy.organization_id == org).all()
     emails = db.query(SimulatedEmail).filter(SimulatedEmail.organization_id == org).count()
     audit = verify_chain(db, user.organization_id)
+    snapshot = audit_snapshot(db, user.organization_id)
     anchors = verify_anchors(db, user.organization_id)
     registered = {
         integration.kind: integration
@@ -175,12 +177,21 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
         "adapters": [
             {
                 "id": "crm-synthetic",
-                "name": "Synthetic CRM",
+                "name": "Synthetic CRM (database-backed)",
                 "category": "Protected data source",
                 "status": "ready",
                 "mode": "synthetic",
-                "detail": "Two fake customer records and one fake ticket. No production data is present.",
+                "detail": "Database-backed synthetic CRM: CUST-QA-1001 Aarav Mehta and CUST-QA-1002 Kavya Sharma. No production data is present.",
                 "operations": ["search_customer", "get_customer_details", "get_ticket"],
+            },
+            {
+                "id": "sandbox-transfer",
+                "name": "Sandbox transfer ledger",
+                "category": "Protected side effect",
+                "status": "ready",
+                "mode": "simulated",
+                "detail": "SANDBOX SIMULATION — NO REAL MONEY TRANSFERRED. Integer paise INR ledger; always requires single-use approval; idempotency keys prevent double posting.",
+                "operations": ["simulate_sandbox_transfer"],
             },
             {
                 "id": "email-simulator",
@@ -220,10 +231,11 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
         },
         "audit": {
             "status": "valid" if audit.get("ok") and anchors.get("ok") else "invalid",
-            "checked": audit.get("checked"),
-            "head": audit.get("head"),
+            "checked": snapshot["total"],
+            "verified_count": snapshot["verified_count"],
+            "head": snapshot.get("head"),
             "anchors": anchors.get("checked"),
-            "detail": "SHA-256 hash chain with signed in-database checkpoints. Write access to the database is still a documented trust limit.",
+            "detail": "Single-snapshot SHA-256 hash chain verification with signed in-database checkpoints. Write access to the database is still a documented trust limit.",
         },
         "database": {
             "engine": "postgresql" if settings.is_postgres else "sqlite",
@@ -237,6 +249,7 @@ def list_integrations(user: User = Depends(get_current_user), db: DbSession = De
             "categories": sorted({scenario["category"] for scenario in SCENARIOS}),
         },
         "invocations": tool_invocations(db, org),
+        "capabilities": capabilities(),
         "external_integrations": {
             "count": len(registered),
             "items": [

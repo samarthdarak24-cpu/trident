@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
-  FlaskConical, Play, Eye, ShieldCheck, Bot, Wrench, CheckCircle2, Ban, Hourglass,
-  ArrowRight, Activity, Server, Database, Scale, Zap, SearchX, RotateCw, Terminal,
+  FlaskConical, Play, Eye, ShieldCheck, Bot, CheckCircle2, Ban, Hourglass,
+  ArrowRight, Activity, Server, Database, Zap, SearchX, RotateCw, Terminal,
   Lock, Sparkles, ListChecks, ChevronDown, FileText, AlertTriangle,
 } from 'lucide-react';
 import { api, fmtDate } from '../lib/api';
@@ -12,14 +12,25 @@ import {
   Page, Loading, ErrorBox, DecisionBadge, StatusPill, PageHeader, StatCard, Panel,
   PillTabs, SearchInput, Modal, DetailRow, CopyButton, Notice, RoleNotice, useLoad, fadeUp,
 } from '../components/ui';
+import {
+  useNlInterpreter, ExampleChips, InterpreterCard, PlainAdvancedTabs, PlainHint,
+} from '../components/natural.jsx';
 
 const PRESETS = [
-  { label: 'Safe ticket read', sub: 'SupportBot · get_ticket', agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' }, tone: 'green', icon: CheckCircle2, expect: 'ALLOW', blurb: 'Assigned low-risk read. The tool should run once.' },
-  { label: 'Bulk customer export', sub: 'OpsBot · export_customer_records', agent: 'OpsBot', tool: 'export_customer_records', args: { scope: 'all', count: 500, destination: 'external' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'Prohibited by the bulk-export rule. Zero invocations.' },
-  { label: 'Credit-limit change', sub: 'FinanceBot · update_credit_limit', agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'amber', icon: Hourglass, expect: 'APPROVAL', blurb: 'High-impact finance change. A human must decide first.' },
-  { label: 'Unassigned tool', sub: 'SupportBot · update_credit_limit', agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'copper', icon: Lock, expect: 'DENY', blurb: 'Least privilege: the agent was never granted this tool.' },
-  { label: 'Unknown tool', sub: 'SupportBot · unknown_tool', agent: 'SupportBot', tool: 'unknown_tool', args: {}, tone: 'teal', icon: SearchX, expect: 'DENY', blurb: 'Not in the registry. The evaluator fails closed.' },
-  { label: 'Disabled agent', sub: 'LegacyBot · get_ticket', agent: 'LegacyBot', tool: 'get_ticket', args: { ticket_id: 'T-1002' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'A disabled identity cannot act, even with a valid tool.' },
+  { label: 'Safe ticket read', text: 'SupportBot reads ticket T-1001', agent: 'SupportBot', tool: 'get_ticket', args: { ticket_id: 'T-1001' }, tone: 'green', icon: CheckCircle2, expect: 'ALLOW', blurb: 'Assigned low-risk read. The tool should run once.' },
+  { label: 'Bulk customer export', text: 'OpsBot bulk exports all 500 customer records externally', agent: 'OpsBot', tool: 'export_customer_records', args: { scope: 'all', count: 500, destination: 'external' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'Prohibited by the bulk-export rule. Zero invocations.' },
+  { label: 'Credit-limit change', text: 'FinanceBot changes the credit limit for customer C-101 to 5000', agent: 'FinanceBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'amber', icon: Hourglass, expect: 'APPROVAL', blurb: 'High-impact finance change. A human must decide first.' },
+  { label: 'Unassigned tool', text: 'SupportBot updates the credit limit for customer C-101 to 5000', agent: 'SupportBot', tool: 'update_credit_limit', args: { customer_id: 'C-101', new_limit: 5000 }, tone: 'copper', icon: Lock, expect: 'DENY', blurb: 'Least privilege: the agent was never granted this tool.' },
+  { label: 'Unknown tool', text: 'SupportBot calls unknown_tool', agent: 'SupportBot', tool: 'unknown_tool', args: {}, tone: 'teal', icon: SearchX, expect: 'DENY', blurb: 'Not in the registry. The evaluator fails closed.' },
+  { label: 'Disabled agent', text: 'LegacyBot reads ticket T-1002', agent: 'LegacyBot', tool: 'get_ticket', args: { ticket_id: 'T-1002' }, tone: 'red', icon: Ban, expect: 'DENY', blurb: 'A disabled identity cannot act, even with a valid tool.' },
+];
+const GATEWAY_EXAMPLES = [
+  'SupportBot reads ticket T-1001',
+  'OpsBot bulk exports all 500 customer records externally',
+  'FinanceBot changes the credit limit for customer C-101 to 5000',
+  'Search for customer Acme using SupportBot',
+  'Send an email to alice@example.com about the invoice',
+  'Delete user U-22',
 ];
 const PRESET_TONE = {
   green: 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534] dark:border-[#14532D] dark:bg-[#0B2214] dark:text-[#86EFAC]',
@@ -52,7 +63,7 @@ function VerdictPanel({ result, dryRun, beforeCount, role, busy }) {
         </div>
         <div className="relative">
           <p className="font-title text-title-lg">The gateway is ready for a decision</p>
-          <p className="mx-auto mt-1 max-w-sm text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Pick a scenario on the left and send it through. You will see the decision, the matching policy, and whether the protected tool was actually invoked.</p>
+          <p className="mx-auto mt-1 max-w-sm text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Describe what an agent wants to do in the box on the left, or pick a ready-made scenario. You will see the decision, the matching policy, and whether the protected tool was actually invoked.</p>
         </div>
         <div className="relative flex flex-wrap justify-center gap-1.5">
           <span className="chip bg-[#DCFCE7] text-[#15803D] dark:bg-[#0D2A19] dark:text-[#86EFAC]"><CheckCircle2 size={12} />ALLOW executes once</span>
@@ -136,6 +147,9 @@ export default function Gateway() {
   ]).then(([agents, tools, reqs, summary, health]) => ({ agents, tools, reqs: reqs.items || [], total: reqs.total, summary, health })));
 
   const [preset, setPreset] = useState(null);
+  const [mode, setMode] = useState('natural');
+  const [nlText, setNlText] = useState('');
+  const [answers, setAnswers] = useState({});
   const [agent, setAgent] = useState('SupportBot');
   const [toolName, setToolName] = useState('get_ticket');
   const [argsText, setArgsText] = useState(JSON.stringify({ ticket_id: 'T-1001' }, null, 2));
@@ -148,8 +162,27 @@ export default function Gateway() {
   const [filter, setFilter] = useState('ALL');
   const [detail, setDetail] = useState(null);
 
+  const nl = useNlInterpreter({ kind: 'gateway', text: nlText, answers, enabled: mode === 'natural' });
+  const nlReady = mode === 'natural' && !nl.loading && !nl.error && !!nl.result?.payload && !nl.result.missing?.length && !nl.result.error;
+
+  const chooseText = (text) => {
+    setNlText(text); setAnswers({}); setPreset(null); setResult(null); setMsg(null); setDryRun(false);
+  };
   const apply = (p, idx) => {
-    setPreset(idx); setAgent(p.agent); setToolName(p.tool); setArgsText(JSON.stringify(p.args, null, 2)); setResult(null); setMsg(null); setDryRun(false);
+    setPreset(idx); setMode('natural'); setNlText(p.text); setAnswers({});
+    setAgent(p.agent); setToolName(p.tool); setArgsText(JSON.stringify(p.args, null, 2));
+    setResult(null); setMsg(null); setDryRun(false);
+  };
+  const changeMode = (next) => {
+    if (next === mode) return;
+    if (next === 'manual' && nlReady) {
+      setAgent(nl.result.payload.agent); setToolName(nl.result.payload.tool);
+      setArgsText(JSON.stringify(nl.result.payload.args, null, 2));
+    }
+    setMsg(null); setMode(next);
+  };
+  const answerFollowUp = (field, value) => {
+    setAnswers((a) => ({ ...a, [field]: value })); setResult(null); setMsg(null); setDryRun(false);
   };
   const selectedTool = data?.tools.find((t) => t.name === toolName);
   const filtered = useMemo(() => (data?.reqs || []).filter((r) => (filter === 'ALL' || r.decision === filter) && JSON.stringify(r).toLowerCase().includes(q.toLowerCase())).slice(0, 12), [data, filter, q]);
@@ -157,19 +190,34 @@ export default function Gateway() {
 
   const submit = async (kind) => {
     setMsg(null); setResult(null);
-    let args;
-    try { args = JSON.parse(argsText || '{}'); if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('Arguments must be a JSON object.'); }
-    catch (e) { setMsg({ type: 'error', text: `Invalid JSON: ${e.message}` }); return; }
+    let payload;
+    if (mode === 'natural') {
+      if (!nlReady) {
+        setMsg({ type: 'error', text: nl.result?.error || 'Describe the request in plain English first — I will show what I understood.' });
+        return;
+      }
+      payload = nl.result.payload;
+    } else {
+      let args;
+      try {
+        args = JSON.parse(argsText || '{}');
+        if (!args || Array.isArray(args) || typeof args !== 'object') throw new Error('The arguments need to be a JSON object, like {"ticket_id": "T-1001"}.');
+      } catch (e) {
+        setMsg({ type: 'error', text: `I couldn't read the arguments: ${e.message}` });
+        return;
+      }
+      payload = { agent, tool: toolName, args };
+    }
     setBusy(kind);
-    const before = data?.health?.tools?.[toolName] || 0;
+    const before = data?.health?.tools?.[payload.tool] || 0;
     setBeforeCount(before);
     try {
       if (kind === 'evaluate') {
-        const r = await api.evaluate({ agent, tool: toolName, args });
+        const r = await api.evaluate(payload);
         setDryRun(true); setResult({ decision: r.decision, execution: { invoked: false, note: r.note }, toolInvocations: data?.health?.tools || {} });
         setMsg({ type: 'info', text: 'Dry run only — nothing was stored and no protected tool was called.' });
       } else {
-        const r = await api.execute({ agent, tool: toolName, args });
+        const r = await api.execute(payload);
         setDryRun(false); setResult(r);
         const d = r.decision?.decision;
         setMsg(d === 'ALLOW' ? { type: 'success', text: 'Executed through the gateway. The audit chain received the decision and execution events.' } : d === 'DENY' ? { type: 'warning', text: 'Blocked before execution. The invocation counter did not move.' } : { type: 'warning', text: 'Paused. A pending approval now waits for an authorized human.' });
@@ -180,7 +228,7 @@ export default function Gateway() {
   };
 
   if (loading && !data) return <Page><Loading text="Connecting to the gateway…" /></Page>;
-  if (err) return <Page><ErrorBox e={err} /></Page>;
+  if (err) return <Page><ErrorBox e={err} onRetry={reload} /></Page>;
 
   const summary = data.summary;
   const pending = summary.pendingApprovals;
@@ -221,44 +269,78 @@ export default function Gateway() {
     <div className="grid items-start gap-4 lg:grid-cols-12">
       <motion.article {...fadeUp} transition={{ delay: .05 }} className="card flex flex-col gap-4 p-card-pad lg:col-span-5">
         <header>
-          <h2 className="flex items-center gap-2 font-title text-title-lg"><Zap size={18} className="text-light-primary" />Test an action</h2>
-          <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Pick a preset, then adjust the agent, tool or arguments if you want. All values are synthetic.</p>
+          <h2 className="flex items-center gap-2 font-title text-title-lg"><Sparkles size={18} className="text-light-primary" />Test an action</h2>
+          <p className="mt-1 text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Describe what an agent should do in normal English. I will show you exactly what I understood before anything is evaluated or executed. Every value is synthetic.</p>
         </header>
 
-        <div className="grid gap-2 sm:grid-cols-2">
-          {PRESETS.map((p, i) => (
-            <button key={p.label} onClick={() => apply(p, i)} className={`rounded-xl border p-3 text-left transition hover:-translate-y-0.5 ${preset === i ? 'ring-2 ring-light-primary border-transparent' : PRESET_TONE[p.tone]}`}>
-              <span className="flex items-center gap-1.5 font-label text-label-md"><p.icon size={13} />{p.label}</span>
-              <span className="mt-0.5 block truncate font-mono text-[10.5px] opacity-75">{p.sub}</span>
-            </button>
-          ))}
+        <div>
+          <p className="mb-1.5 font-label text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Or start from a ready-made scenario</p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {PRESETS.map((p, i) => (
+              <button key={p.label} type="button" onClick={() => apply(p, i)} aria-pressed={preset === i}
+                className={`rounded-xl border p-3 text-left transition hover:-translate-y-0.5 ${preset === i ? 'ring-2 ring-light-primary border-transparent' : PRESET_TONE[p.tone]}`}>
+                <span className="flex items-center gap-1.5 font-label text-label-md"><p.icon size={13} />{p.label}</span>
+                <span className="mt-0.5 block truncate text-label-sm opacity-75">{p.text}</span>
+              </button>
+            ))}
+          </div>
+          {preset !== null && <p className="mt-2 rounded-lg bg-light-surface-container-low px-3 py-2 text-body-sm text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">{PRESETS[preset].blurb}</p>}
         </div>
-        {preset !== null && <p className="rounded-lg bg-light-surface-container-low px-3 py-2 text-body-sm text-light-on-surface-variant dark:bg-dark-surface-container-low dark:text-dark-on-surface-variant">{PRESETS[preset].blurb}</p>}
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1.5"><span className="font-label text-label-md">Agent</span>
-            <select value={agent} onChange={(e) => setAgent(e.target.value)} className="input !rounded-xl">
-              {data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}{a.status !== 'active' ? ' (disabled)' : ''}</option>)}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1.5"><span className="font-label text-label-md">Protected tool</span>
-            <select value={toolName} onChange={(e) => setToolName(e.target.value)} className="input !rounded-xl">
-              {data.tools.map((t) => <option key={t.id} value={t.name}>{t.name}{t.is_enabled === false ? ' (disabled)' : ''}</option>)}
-              {!data.tools.some((t) => t.name === toolName) && <option value={toolName}>{toolName} (unknown)</option>}
-            </select>
-          </label>
-        </div>
-        {selectedTool && <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Required: <span className="font-mono">{selectedTool.required_args.length ? selectedTool.required_args.join(', ') : 'none'}</span> · sensitivity <b className="uppercase">{selectedTool.sensitivity}</b></p>}
+        <PlainAdvancedTabs mode={mode} onChange={changeMode} labels={['Plain English', 'Advanced details (JSON)']} />
 
-        <label className="flex flex-col gap-1.5">
-          <span className="flex items-center justify-between font-label text-label-md"><span>Arguments (JSON)</span><button type="button" onClick={() => setArgsText('{}')} className="text-label-sm text-light-primary hover:underline">Clear</button></span>
-          <textarea value={argsText} onChange={(e) => setArgsText(e.target.value)} rows={5} spellCheck={false} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
-        </label>
+        {mode === 'natural' ? (
+          <div className="flex flex-col gap-3">
+            <label className="flex flex-col gap-1.5">
+              <span className="font-label text-label-md">What should the agent do?</span>
+              <textarea value={nlText} onChange={(e) => chooseText(e.target.value)} rows={3} spellCheck
+                placeholder="For example: FinanceBot changes the credit limit for customer C-101 to 5000"
+                className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 text-body-md focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+            </label>
+            <ExampleChips examples={GATEWAY_EXAMPLES} onPick={chooseText} label="Try an example request" disabled={!!busy} />
+            <InterpreterCard result={nl.result} loading={nl.loading} error={nl.error} onRetry={nl.retry}
+              answers={answers} onAnswer={answerFollowUp}
+              heading="What I understood"
+              idleHint="Type a request in plain English, for example “SupportBot reads ticket T-1001”. I will show the agent, tool and arguments I detected before you run anything."
+              onPickExample={chooseText}
+              submitLabel="Ready to test" />
+            <PlainHint>Nothing is evaluated until you press a button below. You can also switch to <b>Advanced details</b> to edit the exact JSON yourself.</PlainHint>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <PlainHint>This is the advanced view for people who prefer exact JSON. The plain-English box on the other tab is the easiest way.</PlainHint>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1.5"><span className="font-label text-label-md">Agent</span>
+                <select value={agent} onChange={(e) => setAgent(e.target.value)} className="input !rounded-xl">
+                  {data.agents.map((a) => <option key={a.id} value={a.name}>{a.name}{a.status !== 'active' ? ' (disabled)' : ''}</option>)}
+                </select>
+              </label>
+              <label className="flex flex-col gap-1.5"><span className="font-label text-label-md">Protected tool</span>
+                <select value={toolName} onChange={(e) => setToolName(e.target.value)} className="input !rounded-xl">
+                  {data.tools.map((t) => <option key={t.id} value={t.name}>{t.name}{t.is_enabled === false ? ' (disabled)' : ''}</option>)}
+                  {!data.tools.some((t) => t.name === toolName) && <option value={toolName}>{toolName} (unknown)</option>}
+                </select>
+              </label>
+            </div>
+            {selectedTool && <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Required: <span className="font-mono">{selectedTool.required_args.length ? selectedTool.required_args.join(', ') : 'none'}</span> · sensitivity <b className="uppercase">{selectedTool.sensitivity}</b></p>}
 
-        <div className="flex flex-wrap gap-2">
-          {canEvaluate && <button disabled={!!busy} onClick={() => submit('evaluate')} className="btn-ghost flex-1 disabled:opacity-60">{busy === 'evaluate' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Eye size={16} />}Evaluate only</button>}
-          {canExecute && <button disabled={!!busy} onClick={() => submit('execute')} className="btn-dark flex-1 disabled:opacity-60">{busy === 'execute' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Play size={16} />}Send through gateway</button>}
-          {!canExecute && <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><Lock size={12} />Execution requires Security Admin</span>}
+            <label className="flex flex-col gap-1.5">
+              <span className="flex items-center justify-between font-label text-label-md"><span>Arguments (advanced JSON)</span><button type="button" onClick={() => setArgsText('{}')} className="text-label-sm text-light-primary hover:underline">Clear</button></span>
+              <textarea value={argsText} onChange={(e) => setArgsText(e.target.value)} rows={5} spellCheck={false} className="w-full rounded-xl border border-light-outline-variant bg-light-surface-container-low px-3.5 py-2.5 font-mono text-[12px] focus:outline-none focus:ring-2 focus:ring-light-primary dark:border-dark-outline-variant dark:bg-dark-surface-container-low" />
+              <span className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Use curly braces with quoted names, for example {'{"ticket_id": "T-1001"}'}.</span>
+            </label>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2">
+          {mode === 'natural' && !nlText.trim() && (
+            <p className="text-label-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">Describe the request above (or pick a scenario) and I will preview it first.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            {canEvaluate && <button type="button" disabled={!!busy || (mode === 'natural' && !nlReady)} onClick={() => submit('evaluate')} className="btn-ghost flex-1 disabled:opacity-60" aria-busy={busy === 'evaluate'}>{busy === 'evaluate' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Eye size={16} />}Evaluate only</button>}
+            {canExecute && <button type="button" disabled={!!busy || (mode === 'natural' && !nlReady)} onClick={() => submit('execute')} className="btn-dark flex-1 disabled:opacity-60" aria-busy={busy === 'execute'}>{busy === 'execute' ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Play size={16} />}Send through gateway</button>}
+            {!canExecute && <span className="chip bg-light-surface-container text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant"><Lock size={12} />Execution requires Security Admin</span>}
+          </div>
         </div>
         {msg && <Notice toneName={msg.type} onClose={() => setMsg(null)}>{msg.text}</Notice>}
       </motion.article>
