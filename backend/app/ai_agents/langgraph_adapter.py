@@ -297,6 +297,9 @@ class LangGraphAdapter:
                     "policy_id": out["decision"]["policy_id"],
                     "policy_version": out["decision"]["policy_version"],
                     "invoked": bool((out.get("execution") or {}).get("invoked")),
+                    # Persist the execution id so workspace conversation memory
+                    # can link a tool result back to its single gateway execution.
+                    "execution_id": (out.get("execution") or {}).get("id"),
                     "result": (out.get("execution") or {}).get("result"),
                     "note": (out.get("execution") or {}).get("note"),
                     "approval_id": (out.get("approval") or {}).get("id"),
@@ -327,7 +330,7 @@ class LangGraphAdapter:
                         "tool": tool_name, "arguments": args, "decision": "ERROR",
                         "reason_code": type(exc).__name__, "reason": str(exc),
                         "invoked": False, "approval_id": None, "request_id": None,
-                        "policy_id": None, "policy_version": None, "result": None,
+                        "execution_id": None, "policy_id": None, "policy_version": None, "result": None,
                         "note": "The gateway call raised before a decision was recorded.",
                         "duration_ms": None, "audit_event_ids": [],
                     }
