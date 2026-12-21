@@ -40,3 +40,27 @@ contains `result.matches[0].customer_id == "CUST-QA-1001"` and a non-empty
 `AgentThread` / `AgentThreadMessage` schema was not altered (no destructive
 migration). The existing `steps` JSON column already stores tool calls, request
 IDs, approval IDs and results; we only added `execution_id` to those step dicts.
+
+## CI-only regression and final repair
+GitHub Actions run `50752475498` failed on this five-turn test with
+`"The customer's ID is C-101 (unknown name)."` CI installs `langgraph`, so the
+workspace used the deterministic LangGraph planner, whose `_match_clause` only
+recognised `\bC-\d+\b` and substituted the legacy `C-101` fixture. The synthetic
+CRM returned `found: False`, and the old `_customer_records` treated that negative
+lookup as a customer fact. A second CI run (`50756754212`) then exposed
+`KeyError: 'execution_id'` on the LangGraph path.
+
+Repairs (commit `45ce4b2` and `f4caecd`):
+- `langgraph_adapter._CUSTOMER_ID` accepts `CUST-[A-Z]+-\d+`, defaults to
+  `CUST-QA-1001`; `search_customer` defaults to `Aarav` and strips leading
+  phrasing such as "for customer …" from derived queries.
+- `conversation._customer_records` skips `found: False` / nameless detail
+  results; `follow_up_answer` prefers the richest grounded record.
+- `_governed_call` now persists `execution_id` on every LangGraph governed step
+  (and `None` on its error branch), so both planner paths produce the same memory
+  shape.
+- Guard tests: `test_langgraph_planner_uses_synthetic_crm_ids`,
+  `test_failed_customer_lookup_never_becomes_memory`.
+
+Final evidence: CI run `50757534371` `success` (`183 passed, 2 skipped`);
+local full suite `184 passed, 1 skipped`; live `/audit/verify` `ok: true`.

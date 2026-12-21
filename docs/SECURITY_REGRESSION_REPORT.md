@@ -61,3 +61,16 @@ Full local result: **182 passed, 1 skipped** (baseline before repair:
 No policy was weakened. Custom `ALLOW` cannot bypass sandbox approval;
 unassigned/unknown/disabled identities still fail closed; DENY still produces a
 zero invocation delta; the audit chain remains append-only.
+
+## CI regression outcome
+CI runs `50752475498` and `50756754212` failed only on the workspace-memory test
+because the deterministic LangGraph planner (installed on CI via `.[dev]`) still
+used the legacy `C-101`/`Acme` fixtures and its governed steps lacked
+`execution_id`. Both were fixed at the source in `45ce4b2` and `f4caecd`, with two
+new guard tests. Final CI run `50757534371`: **success**, `183 passed, 2 skipped`;
+final local full suite: `184 passed, 1 skipped`; live lab scenario list: 14
+scenarios including `sc-approval-tamper`; live `POST /audit/verify` returned
+`ok: true`, `count 2565`, `checked 2565`, `verified_count 2565`. Live sandbox
+smoke transfer correctly returned `REQUIRE_APPROVAL`
+(`SANDBOX_TRANSFER_APPROVAL_REQUIRED`, `pol-sandbox-transfer`) with the tool not
+invoked; the synthetic approval was rejected afterwards.
