@@ -292,6 +292,9 @@ export function Panel({ icon: Icon, title, subtitle, actions, children, classNam
 
 export function StatCard({ icon: Icon, label, value, sub, meta, spark, toneName = 'coral', to, delay = 0, suffix }) {
   const t = tone(toneName);
+  // CountUp only makes sense for numeric values. A textual value (for example an
+  // agent name on the "Best agent" card) must be shown as-is, not coerced to 0.
+  const numericValue = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)));
   const inner = (
     <>
       <span aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-28 w-28 rounded-full opacity-[.13] blur-2xl" style={{ background: t.line }} />
@@ -299,7 +302,7 @@ export function StatCard({ icon: Icon, label, value, sub, meta, spark, toneName 
         <span className={`flex h-10 w-10 items-center justify-center rounded-2xl sm:h-11 sm:w-11 ${t.chip}`}><Icon size={19} /></span>
         {meta && <span className="chip bg-light-surface-container-low text-light-on-surface-variant dark:bg-dark-surface-container dark:text-dark-on-surface-variant">{meta}</span>}
       </span>
-      <span className="font-display text-[28px] font-semibold leading-none tabular-nums text-light-on-surface dark:text-dark-on-surface sm:text-[32px]"><CountUp value={value} immediate />{suffix}</span>
+      <span className="font-display text-[28px] font-semibold leading-none tabular-nums text-light-on-surface dark:text-dark-on-surface sm:text-[32px]">{numericValue ? <CountUp value={value} immediate /> : (value ?? '—')}{suffix}</span>
       <span>
         <span className="block font-label text-label-lg text-light-on-surface dark:text-dark-on-surface">{label}</span>
         {sub && <span className="mt-0.5 block text-body-sm text-light-on-surface-variant dark:text-dark-on-surface-variant">{sub}</span>}

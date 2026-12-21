@@ -36,3 +36,18 @@
 Full suite: **182 passed, 1 skipped**. Loading states were already server-gated
 (`useLoad` returns `Loading`/`ErrorBox` until data exists); with the CountUp fix
 there is no longer a period where partially-animated numbers look authoritative.
+
+## Live browser re-check and one follow-up fix
+Walking every live page in a real browser (`https://aiguard-web-gw5v.onrender.com/app`)
+after the deployment showed the Agent Registry card labelled "Best agent"
+displaying `0` instead of the agent name, while its subtitle correctly read
+"397 allowed / 458 total calls". Root cause: `StatCard` in
+`client/src/components/ui.jsx` always rendered `value` through `CountUp`, and
+`CountUp` coerces with `Number(value) || 0`, so a textual agent name became `0`.
+
+Fix: `StatCard` now detects numeric values and only uses `CountUp` for those;
+textual values are rendered verbatim. All other `StatCard` call sites pass
+numbers, so no other card changes behaviour. Frontend build verified
+(`✓ built in 5.17s`). This is a display fix only — server-side aggregation,
+`agent_statistics`, ranking and the authoritative `CountUp` initial-value fix
+are unchanged.
